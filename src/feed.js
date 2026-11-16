@@ -1,142 +1,103 @@
-// Builds the subscribable ICS feed (Apple Calendar: File > New Calendar Subscription).
-// Times are "floating" local times, so they show in whatever timezone the phone is in.
-import { prepAt, prepTodo, label, linkIndex } from './reminders.js';
-
-const DONE = new Set(['done', 'rejected', 'ghosted', 'dead', 'thanked', 'merged', 'out', 'bought', 'offer']);
+// The subscribable ICS feed (Apple Calendar: File > New Calendar Subscription).
+// Times are floating local times, so they show in whatever timezone the phone is in. Recurring events keep their RRULE.
+import { formKey, isDone, isTimed, addMin, addDay, parseRule, FORMS } from '../public/model.js';
+import { context, prepAt } from './reminders.js';
 
 const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
-
 function fold(line) {
-  const chars = Array.from(line);
   const out = [];
-  let cur = '';
-  let bytes = 0;
+  let cur = '', bytes = 0;
   const enc = new TextEncoder();
-  for (const ch of chars) {
+  for (const ch of Array.from(line)) {
     const b = enc.encode(ch).length;
-    if (bytes + b > 73) {
-      out.push(cur);
-      cur = ' ';
-      bytes = 1;
-    }
-    cur += ch;
-    bytes += b;
+    if (bytes + b > 73) { out.push(cur); cur = ' '; bytes = 1; }
+    cur += ch; bytes += b;
   }
   out.push(cur);
   return out.join('\r\n');
 }
-
 const ymd = (d) => d.replace(/-/g, '').slice(0, 8);
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-
-function nextDay(d) {
-  const t = new Date(d.slice(0, 10) + 'T12:00:00Z');
-  t.setUTCDate(t.getUTCDate() + 1);
-  return t.toISOString().slice(0, 10);
-}
-
-function addMinutes(dt, mins) {
-  // dt is 'YYYY-MM-DDTHH:MM' floating; do the math in UTC to avoid DST shifts.
-  const t = new Date(dt + ':00Z');
-  t.setUTCMinutes(t.getUTCMinutes() + mins);
-  return t.toISOString().slice(0, 16);
-}
 const floating = (dt) => dt.replace(/[-:]/g, '').slice(0, 13) + '00';
-
-function alarm(trigger, text) {
-  return ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(text)}`, `TRIGGER:${trigger}`, 'END:VALARM'];
-}
+const alarm = (trigger, text) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(text)}`, `TRIGGER:${trigger}`, 'END:VALARM'];
 
 const ALARMS = {
-  assignment: ['-P1D', '-PT2H'], jobevent: ['-P1D', '-PT1H'], app: ['-PT15H'], startup: ['PT9H'],
-  project: ['PT9H'], task: ['PT9H'], pantry: ['PT9H'], event: ['-PT1H'], friend: ['PT18H'],
+  assignment: ['-P1D', '-PT2H'], interview: ['-P1D', '-PT1H'], application: ['-PT15H'], startup: ['PT9H'], project: ['PT9H'], task: ['PT9H'],
+  pantry: ['PT9H'], event: ['-PT1H'], chat: ['-PT1H'], session: ['-PT5M'], gym: ['-PT30M'], class: [],
 };
-function describe(it) {
-  if (!ALARMS[it.kind] && it.kind !== 'person') return null;
-  const d = it.data || {};
-  const alarms = it.kind === 'person' ? (it.status === 'scheduled' ? ['-PT1H'] : ['PT9H']) : ALARMS[it.kind];
-  const minutes = it.kind === 'jobevent' ? d.minutes || 60 : it.kind === 'event' ? d.minutes || 120 : it.kind === 'person' && it.status === 'scheduled' ? d.minutes || 30 : 30;
-  return { title: label(it), alarms, minutes };
+const MINUTES = { interview: 60, event: 120, chat: 30, session: 60, gym: 55, class: 50 };
+
+// Feed RRULE: UNTIL must be floating like DTSTART.
+function feedRule(rrule) {
+  const r = parseRule(rrule);
+  if (!r) return null;
+  return rrule.split(';').map((p) => (/^UNTIL=/i.test(p) && r.until ? `UNTIL=${r.until.replace(/[-:]/g, '')}00` : p)).join(';');
 }
 
-export function buildFeed(items, settings) {
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//life//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Life', 'X-PUBLISHED-TTL:PT15M', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M'];
+export function buildFeed(all) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//life//v2//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Life', 'X-PUBLISHED-TTL:PT15M', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M'];
   const ds = stamp();
+  const cx = context(all);
+  const { forms } = cx;
   const soon = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
-
-  const addEv = (uid, title, start, mins, alarmTrig, desc) => {
-    L.push('BEGIN:VEVENT', `UID:${uid}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(title)}`, `DTSTART:${floating(start)}`, `DTEND:${floating(addMinutes(start, mins))}`);
-    if (desc) L.push(`DESCRIPTION:${esc(desc)}`);
-    L.push(...alarm(alarmTrig, title), 'END:VEVENT');
-  };
-  const idx = linkIndex(items);
-  for (const it of items) {
-    for (const s of it.data?.sessions || []) {
-      if (!s.done && s.start) addEv(`${it.id}-${s.id}`, `Work: ${it.title}`, s.start.slice(0, 16), s.minutes || 60, '-PT5M', it.data?.notes);
-    }
-    if (!it.date || DONE.has(it.status)) continue;
-    if (it.kind === 'task' && it.data?.before) continue; // shown inside the event's prep reminder
-    if (it.kind === 'friend') {
-      // Recurring check-in: repeats on its cadence from the next due date.
-      const fd = it.data || {};
-      const every = { day: 1, '3 days': 3, week: 7, '2 weeks': 14, month: 30 }[fd.every] || 7;
-      const title = `${fd.action || 'Check in with'} ${it.title}`;
-      const ev = ['BEGIN:VEVENT', `UID:${it.id}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(title)}`];
-      if (fd.time) { const st = `${it.date.slice(0, 10)}T${fd.time}`; ev.push(`DTSTART:${floating(st)}`, `DTEND:${floating(addMinutes(st, 15))}`); }
-      else ev.push(`DTSTART;VALUE=DATE:${ymd(it.date)}`, `DTEND;VALUE=DATE:${ymd(nextDay(it.date))}`, 'TRANSP:TRANSPARENT');
-      ev.push(`RRULE:FREQ=DAILY;INTERVAL=${every}`, ...alarm(fd.time ? 'PT0M' : 'PT18H', title), 'END:VEVENT');
-      L.push(...ev);
-      continue;
-    }
-    const todo = prepTodo(it, idx);
-    if (todo.length) addEv(`${it.id}-prep`, `Before ${it.title}: ${todo.join(', ')}`, prepAt(it), 15, 'PT0M');
-    if (it.data?.external) continue; // event already lives in Google/Outlook; only the prep reminder goes here
-    const info = describe(it);
-    if (!info) continue;
-    if (it.kind === 'pantry' && it.date.slice(0, 10) > soon) continue; // only nag about food that's actually close
-    const ev = ['BEGIN:VEVENT', `UID:${it.id}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(info.title)}`];
-    if (it.date.length > 10) {
-      ev.push(`DTSTART:${floating(it.date)}`, `DTEND:${floating(addMinutes(it.date, info.minutes || 30))}`);
-    } else {
-      ev.push(`DTSTART;VALUE=DATE:${ymd(it.date)}`, `DTEND;VALUE=DATE:${ymd(nextDay(it.date))}`, 'TRANSP:TRANSPARENT');
-    }
-    const notes = [it.data?.notes, it.data?.link].filter(Boolean).join('\n');
-    if (notes) ev.push(`DESCRIPTION:${esc(notes)}`);
-    if (it.data?.link) ev.push(`URL:${esc(it.data.link)}`);
-    for (const a of info.alarms) ev.push(...alarm(a, info.title));
+  const vevent = (uid, title, start, mins, alarms, { desc, url, rrule, exdates, allDay } = {}) => {
+    const ev = ['BEGIN:VEVENT', `UID:${uid}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(title)}`];
+    if (allDay || !isTimed(start)) ev.push(`DTSTART;VALUE=DATE:${ymd(start)}`, `DTEND;VALUE=DATE:${ymd(addDay(start, 1))}`, 'TRANSP:TRANSPARENT');
+    else ev.push(`DTSTART:${floating(start)}`, `DTEND:${floating(addMin(start, mins || 30))}`);
+    if (rrule) ev.push(`RRULE:${rrule}`);
+    for (const x of exdates || []) ev.push(isTimed(start) ? `EXDATE:${floating(x)}` : `EXDATE;VALUE=DATE:${ymd(x)}`);
+    if (desc) ev.push(`DESCRIPTION:${esc(desc)}`);
+    if (url) ev.push(`URL:${esc(url)}`);
+    for (const a of alarms) ev.push(...alarm(a, title));
     ev.push('END:VEVENT');
     L.push(...ev);
-  }
+  };
+  const prep = (e, date) => {
+    const todo = cx.prepOpen(e.id).map((t) => t.title);
+    if (todo.length) vevent(`${e.id}-prep`, `Before ${e.title}: ${todo.join(', ')}`, prepAt(date, e.data?.prep_lead || 'night'), 15, ['PT0M']);
+  };
+  const descOf = (e) => [e.notes, e.data?.link].filter(Boolean).join('\n');
 
-  // Recurring gym blocks.
-  const g = settings.gym;
-  if (g?.start) {
-    // One recurring block per distinct start time (weekday mornings vs. weekend hours).
-    const byTime = {};
-    for (const d of g.lift_days || []) { const t = (g.times && g.times[d]) || g.time || '07:00'; const pl = (g.places && g.places[d]) || g.place || ''; (byTime[t + '|' + pl] ||= []).push(d); }
-    const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-    for (const [key, days] of Object.entries(byTime)) {
-      const [time, place] = key.split('|');
-      let day = g.start;
-      for (let i = 0; i < 7 && !days.includes(codes[new Date(day + 'T12:00:00Z').getUTCDay()]); i++) day = nextDay(day);
-      const startDt = `${day}T${time}`;
-      const title = place ? `Gym (${place})` : 'Gym';
-      L.push(
-        'BEGIN:VEVENT', `UID:gym-${time.replace(':', '')}-${place.replace(/\W/g, '')}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(title)}`,
-        `DTSTART:${floating(startDt)}`, `DTEND:${floating(addMinutes(startDt, g.minutes || 55))}`,
-        `RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')}`,
-        ...Object.keys(g.overrides || {}).filter((d) => days.includes(codes[new Date(d + 'T12:00:00Z').getUTCDay()]) && d >= g.start).map((d) => `EXDATE:${floating(`${d}T${time}`)}`),
-        ...alarm('-PT30M', title),
-        'END:VEVENT'
-      );
+  for (const e of all.entries) {
+    if (!e.date || e.type === 'log') continue;
+    const k = formKey(e), f = forms[k] || FORMS[e.type];
+    const d = e.data || {};
+    if (e.type === 'event') {
+      const mins = e.minutes ?? f?.defaultMinutes ?? MINUTES[k] ?? 60;
+      const title = cx.label(e);
+      const alarms = ALARMS[k] ?? ALARMS.event;
+      if (e.rrule) {
+        const rule = feedRule(e.rrule);
+        if (!rule) continue;
+        if (d.ext_title || d.external) continue; // also lives in an imported calendar
+        const occ = d.occ || {};
+        const exdates = Object.entries(occ).filter(([, v]) => v.skip || v.start).map(([day]) => (isTimed(e.date) ? `${day}${e.date.slice(10, 16)}` : day));
+        vevent(e.id, title, e.date, mins, alarms, { desc: descOf(e), rrule: rule, exdates });
+        for (const [day, v] of Object.entries(occ)) if (v.start && !v.skip) vevent(`${e.id}-${day}`, title, v.start, v.minutes ?? mins, alarms, { desc: descOf(e) });
+        continue;
+      }
+      if (isDone(e, forms)) continue;
+      prep(e, e.date);
+      if (d.external || d.ext_title) continue;
+      vevent(e.id, title, e.date, mins, alarms, { desc: descOf(e), url: d.link });
+      continue;
     }
-  }
-
-  // One-off gym sessions that were moved or added.
-  for (const [d, ov] of Object.entries(g?.overrides || {})) {
-    if (!ov?.time) continue;
-    const st = `${d}T${ov.time}`, title = ov.place || g.place ? `Gym (${ov.place || g.place})` : 'Gym';
-    L.push('BEGIN:VEVENT', `UID:gym-ov-${d}@life`, `DTSTAMP:${ds}`, `SUMMARY:${esc(title)}`, `DTSTART:${floating(st)}`, `DTEND:${floating(addMinutes(st, g.minutes || 55))}`, ...alarm('-PT30M', title), 'END:VEVENT');
+    if (isDone(e, forms)) continue;
+    if (cx.L.out(e.id, 'before').length) continue; // shown inside the target's prep reminder
+    if (k === 'friend') {
+      const every = { day: 1, '3 days': 3, week: 7, '2 weeks': 14, month: 30 }[d.every] || 7;
+      const title = `${d.action || 'Check in with'} ${e.title}`;
+      const start = d.time ? `${e.date.slice(0, 10)}T${d.time}` : e.date.slice(0, 10);
+      vevent(e.id, title, start, 15, [d.time ? 'PT0M' : 'PT18H'], { rrule: `FREQ=DAILY;INTERVAL=${every}` });
+      continue;
+    }
+    prep(e, e.date);
+    if (k === 'pantry' && e.date.slice(0, 10) > soon) continue;
+    let alarms = ALARMS[k];
+    if (k === 'person') alarms = e.status === 'scheduled' ? ['-PT1H'] : ['PT9H'];
+    if (!alarms) continue;
+    const mins = k === 'person' && e.status === 'scheduled' ? e.minutes || 30 : 30;
+    vevent(e.id, cx.label(e), isTimed(e.date) ? e.date : e.date.slice(0, 10), mins, alarms, { desc: descOf(e), url: d.link });
   }
   L.push('END:VCALENDAR');
   return L.map(fold).join('\r\n') + '\r\n';

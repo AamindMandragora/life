@@ -1,50 +1,7 @@
-// Computes when each reminder should fire, in local "floating" time ('YYYY-MM-DDTHH:MM').
-// Used by the push cron (src/worker.js) and the ICS feed (src/feed.js).
+// When each push reminder fires, in local floating time ('YYYY-MM-DDTHH:MM'). Used by the cron in worker.js.
+import { FORMS, formKey, isDone, occurrences, linkIndex, addMin, addDay, isTimed, reminderLabel, dowOf } from '../public/model.js';
 
-export const DONE = new Set(['done', 'rejected', 'ghosted', 'dead', 'thanked', 'merged', 'out', 'bought', 'offer', 'paused']);
-export const DEFAULT_LEAD = { jobevent: 60, event: 60, person: 30, assignment: 180, task: 0, app: 0, startup: 0, project: 0 };
-
-export function addMin(local, m) {
-  const t = new Date(local.slice(0, 16) + ':00Z');
-  t.setUTCMinutes(t.getUTCMinutes() + m);
-  return t.toISOString().slice(0, 16);
-}
-export const addDay = (ymd, n) => addMin(ymd.slice(0, 10) + 'T00:00', n * 1440).slice(0, 10);
-
-export function label(it) {
-  const d = it.data || {};
-  switch (it.kind) {
-    case 'assignment': return `${d.class ? d.class + ': ' : ''}${it.title} due`;
-    case 'jobevent': return `${d.type || 'Interview'}: ${it.title}`;
-    case 'app': return `Application deadline: ${it.title}`;
-    case 'startup': return `Follow up: ${it.title}`;
-    case 'person': return it.status === 'scheduled' ? `Coffee chat: ${it.title}` : it.status === 'chatted' ? `Thank-you note: ${it.title}` : `Reach out: ${it.title}`;
-    case 'project': return `${it.title}${d.next ? ': ' + d.next : ''}`;
-    case 'pantry': return `Use soon: ${it.title}`;
-    case 'friend': return `${d.action || 'Check in with'} ${it.title}`;
-    default: return it.title;
-  }
-}
-
-// Tasks attached to an event's "before you go" list point at it with data.before.
-export function linkIndex(items) {
-  const idx = {};
-  for (const t of items) if (t.kind === 'task' && t.data?.before) (idx[t.data.before] ||= []).push(t);
-  return idx;
-}
-
-// The item's moment: its timed date, or 9am for an all-day date.
-const momentOf = (it) => (it.date.length > 10 ? it.date.slice(0, 16) : `${it.date}T09:00`);
-
-export function prepTodo(it, idx) {
-  return (idx[it.id] || []).filter((t) => !DONE.has(t.status)).map((t) => t.title);
-}
-export function prepAt(it) {
-  const pl = it.data?.prep_lead || 'night';
-  if (pl === 'night') return `${addDay(it.date, -1)}T20:00`;
-  if (pl === 'morning') return `${it.date.slice(0, 10)}T09:00`;
-  return addMin(momentOf(it), -Number(pl));
-}
+export { utcToLocal } from '../public/model.js';
 
 function human(min) {
   if (min < 60) return `${min} min`;
@@ -58,88 +15,108 @@ const fmtClock = (local) => {
   return m ? `${h}:${String(m).padStart(2, '0')}${ap}` : `${h}${ap}`;
 };
 
-// All reminders with fire time in (from, to].
-export function computeReminders(items, settings, from, to) {
-  const out = [];
-  const add = (at, title, body, tag, url = '/#/') => {
-    if (at > from && at <= to) out.push({ at, title, body, tag, url });
-  };
-  const idx = linkIndex(items);
-  const placeOf = (n) => n && (settings.places || []).find((p) => p.name.toLowerCase() === String(n).toLowerCase().trim());
-  for (const it of items) {
-    const d = it.data || {};
-    for (const s of d.sessions || []) {
-      if (!s.done && s.start) add(addMin(s.start, -5), `Work session: ${it.title}`, `${s.minutes || 60} min starting at ${fmtClock(s.start)}`, `s-${s.id}`);
-    }
-    if (!it.date || DONE.has(it.status)) continue;
-    const timed = it.date.length > 10;
-    if (it.kind === 'task' && d.before) continue; // covered by the event's prep reminder
+// When an item's "before" tasks are due: night before 8pm by default.
+export function prepAt(date, lead = 'night') {
+  if (lead === 'night') return `${addDay(date, -1)}T20:00`;
+  if (lead === 'morning') return `${date.slice(0, 10)}T09:00`;
+  const moment = isTimed(date) ? date.slice(0, 16) : `${date}T09:00`;
+  return addMin(moment, -Number(lead));
+}
 
-    if (it.kind === 'friend') {
-      const ago = d.last ? Math.round((Date.parse(it.date) - Date.parse(d.last)) / 864e5) : null;
-      const title = `${d.action || 'Check in with'} ${it.title}`;
-      // Fires on the due day, and again each day after until it's marked done.
+export function context(all) {
+  const forms = { ...FORMS, ...(all.settings?.forms || {}) };
+  const byId = new Map(all.entries.map((e) => [e.id, e]));
+  const L = linkIndex(all.links || []);
+  const places = new Map(all.entries.filter((e) => e.form === 'place').map((p) => [p.title.toLowerCase(), p]));
+  const parentOf = (e, type) => { const l = L.out(e.id, type)[0]; return l ? byId.get(l.to_id) : null; };
+  const prepOpen = (id) => L.in(id, 'before').map((l) => byId.get(l.from_id)).filter((t) => t && !isDone(t, forms));
+  const label = (e) => reminderLabel(e, { course: formKey(e) === 'assignment' ? parentOf(e, 'part-of')?.title : null, parent: parentOf(e, 'session-of')?.title });
+  const placeOf = (n) => n && places.get(String(n).toLowerCase().trim());
+  return { forms, byId, L, placeOf, parentOf, prepOpen, label };
+}
+
+// All reminders with fire time in (from, to].
+export function computeReminders(all, from, to) {
+  const out = [];
+  const add = (at, title, body, tag, url = '/#/') => { if (at > from && at <= to) out.push({ at, title, body, tag, url }); };
+  const cx = context(all);
+  const { forms } = cx;
+  const leadOf = (e, f) => {
+    const r = e.data?.remind;
+    if (r === 'none') return null;
+    if (r != null && r !== '') return Number(r);
+    return f.remind ?? null;
+  };
+  const travel = (e, start, loc) => {
+    const pl = cx.placeOf(loc);
+    if (pl?.data?.travel) add(addMin(start, -Number(pl.data.travel)), `Leave now for ${e.title}`, `${pl.data.travel} min to ${pl.title}`, `go-${e.id}-${start.slice(0, 10)}`);
+  };
+  const prep = (e, date) => {
+    const todo = cx.prepOpen(e.id).map((t) => t.title);
+    if (!todo.length) return;
+    add(prepAt(date, e.data?.prep_lead || 'night'), `Before ${e.title}`, `Still to do: ${todo.join(', ')}`, `prep-${e.id}`);
+    if (isTimed(date)) add(addMin(date, -75), `Leaving soon for ${e.title}?`, `Still not done: ${todo.join(', ')}`, `prep2-${e.id}`);
+  };
+
+  // Events (one-off and every occurrence of recurring ones).
+  for (const o of occurrences(all.entries, addDay(from, -1), addDay(to, 3), forms)) {
+    const e = o.e, f = forms[formKey(e)] || FORMS.event;
+    if (o.done || (!o.recurring && isDone(e, forms))) continue;
+    if (formKey(e) === 'gym') {
+      const pl = cx.placeOf(o.location);
+      const lead = pl?.data?.travel ? Number(pl.data.travel) : 30;
+      add(addMin(o.start, -lead), pl?.data?.travel ? 'Leave for the gym' : 'Gym in 30 min', pl?.data?.travel ? `${pl.data.travel} min to ${pl.title}` : 'Open Life for today\'s session', `gym-${o.key}`, '/#/gym');
+      continue;
+    }
+    const lead = leadOf(e, f);
+    if (lead != null && !e.data?.external && o.timed) {
+      const title = cx.label(e);
+      const body = formKey(e) === 'session' ? `${o.minutes || 60} min starting at ${fmtClock(o.start)}` : (lead ? `In ${human(lead)} (${fmtClock(o.start)})` : `Now (${fmtClock(o.start)})`) + (o.location ? ` · ${o.location}` : '');
+      add(addMin(o.start, -lead), title, body, `i-${o.occId}`);
+    } else if (lead != null && !o.timed) add(`${o.start}T09:00`, cx.label(e), 'Today', `i-${o.occId}`);
+    if (o.timed) travel(e, o.start, o.location);
+    if (!o.recurring) prep(e, o.start);
+  }
+
+  // Tasks and things with a date.
+  for (const e of all.entries) {
+    if (e.type === 'event' || e.type === 'log' || !e.date || isDone(e, forms)) continue;
+    const d = e.data || {}, f = forms[formKey(e)] || {};
+    const timed = isTimed(e.date);
+    if (cx.L.out(e.id, 'before').length) continue; // covered by the target's prep reminder
+    if (formKey(e) === 'friend') {
+      const ago = d.last ? Math.round((Date.parse(e.date.slice(0, 10)) - Date.parse(d.last)) / 864e5) : null;
+      const title = `${d.action || 'Check in with'} ${e.title}`;
       for (let day = from.slice(0, 10); day <= to.slice(0, 10); day = addDay(day, 1)) {
-        if (day < it.date.slice(0, 10)) continue;
-        add(`${day}T${d.time || '18:00'}`, title, d.every === 'day' ? 'Tap Checked in when you\'re done' : ago != null ? `Last talked ${ago} days ago` : 'See how they\'re doing', `f-${it.id}-${day}`, '/#/social');
+        if (day < e.date.slice(0, 10)) continue;
+        add(`${day}T${d.time || '18:00'}`, title, d.every === 'day' ? 'Tap Checked in when you\'re done' : ago != null ? `Last talked ${ago} days ago` : 'See how they\'re doing', `f-${e.id}-${day}`, '/#/social');
       }
       continue;
     }
-    if (it.kind === 'pantry') {
-      if (it.status === 'in') add(`${addDay(it.date, -1)}T09:00`, label(it), 'Use it by tomorrow', `p-${it.id}`, '/#/food/have');
-    } else if (it.kind in DEFAULT_LEAD && d.remind !== 'none') {
-      const lead = d.remind != null && d.remind !== '' ? Number(d.remind) : DEFAULT_LEAD[it.kind];
-      if (timed) {
-        add(addMin(it.date, -lead), label(it), (lead ? `In ${human(lead)} (${fmtClock(it.date)})` : `Now (${fmtClock(it.date)})`) + (d.location ? ` · ${d.location}` : ''), `i-${it.id}`);
-      } else {
-        add(`${it.date}T09:00`, label(it), it.kind === 'assignment' ? 'Due today' : 'Today', `i-${it.id}`);
-      }
-      if (it.kind === 'assignment') add(`${addDay(it.date, -1)}T09:00`, label(it), 'Due tomorrow', `a-${it.id}`);
+    if (formKey(e) === 'pantry') {
+      if (e.status === 'in') add(`${addDay(e.date, -1)}T09:00`, cx.label(e), 'Use it by tomorrow', `p-${e.id}`, '/#/food/have');
+      continue;
     }
-    const pl = timed && placeOf(d.location);
-    if (pl?.travel) add(addMin(it.date, -Number(pl.travel)), `Leave now for ${it.title}`, `${pl.travel} min to ${pl.name}`, `go-${it.id}`);
-
-    const todo = prepTodo(it, idx);
-    if (todo.length) {
-      add(prepAt(it), `Before ${it.title}`, `Still to do: ${todo.join(', ')}`, `prep-${it.id}`);
-      if (timed) add(addMin(it.date, -75), `Leaving soon for ${it.title}?`, `Still not done: ${todo.join(', ')}`, `prep2-${it.id}`);
+    const lead = leadOf(e, f);
+    if (lead != null) {
+      if (timed) add(addMin(e.date, -lead), cx.label(e), (lead ? `In ${human(lead)} (${fmtClock(e.date)})` : `Now (${fmtClock(e.date)})`) + (d.location ? ` · ${d.location}` : ''), `i-${e.id}`);
+      else add(`${e.date}T09:00`, cx.label(e), formKey(e) === 'assignment' ? 'Due today' : 'Today', `i-${e.id}`);
+      if (f.dayBefore) add(`${addDay(e.date, -1)}T09:00`, cx.label(e), 'Due tomorrow', `a-${e.id}`);
     }
+    if (timed) travel(e, e.date, d.location);
+    prep(e, e.date);
   }
 
   // Thursday evening: nudge to make weekend plans if behind on hangouts.
-  const goal = settings.targets?.hangouts ?? 2;
-  const friends = items.filter((i) => i.kind === 'friend');
+  const goal = all.settings?.targets?.hangouts ?? 2;
+  const friends = all.entries.filter((i) => i.form === 'friend');
   if (goal && friends.length) {
     for (let day = from.slice(0, 10); day <= to.slice(0, 10); day = addDay(day, 1)) {
-      if (new Date(day + 'T12:00:00Z').getUTCDay() !== 4) continue;
+      if (dowOf(day) !== 'TH') continue;
       const ws = addDay(day, -3);
       const n = friends.reduce((k, f) => k + (f.data?.log || []).filter((l) => l.t === 'hangout' && l.d >= ws).length, 0);
       if (n < goal) add(`${day}T18:30`, 'Make weekend plans', `${n} of ${goal} hangouts so far this week. Text someone.`, `hang-${day}`, '/#/social');
     }
   }
-
-  const g = settings.gym;
-  if (g?.start) {
-    const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-    for (let day = from.slice(0, 10); day <= addDay(to, 1); day = addDay(day, 1)) {
-      const c = codes[new Date(day + 'T12:00:00Z').getUTCDay()];
-      const ov = g.overrides?.[day];
-      if (ov?.skip) continue;
-      if (!ov?.time && (day < g.start || !(g.lift_days || []).includes(c))) continue;
-      const gp = placeOf(ov?.place || (g.places && g.places[c]) || g.place);
-      const lead = gp?.travel ? Number(gp.travel) : 30;
-      const gt = ov?.time || (g.times && g.times[c]) || g.time || '07:00';
-      add(addMin(`${day}T${gt}`, -lead), gp?.travel ? 'Leave for the gym' : 'Gym in 30 min', gp?.travel ? `${gp.travel} min to ${gp.name}` : 'Open Life for today\'s session', `gym-${day}`, '/#/gym');
-    }
-  }
   return out;
-}
-
-// Timezone helpers (the Worker runs in UTC; the user's tz is saved by the app).
-export function utcToLocal(ms, tz) {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-      .formatToParts(new Date(ms)).map((x) => [x.type, x.value])
-  );
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }

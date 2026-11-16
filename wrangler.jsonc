@@ -1,12 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "life",
+  "name": "life-v2",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/cal/*", "/mcp/*"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/cal/*", "/mcp/*", "/auth/*"] },
   "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": { "VAPID_SUBJECT": "https://life-v2.advayth.workers.dev" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "life", "database_id": "57a44027-a3b9-4eed-94d1-5a8c9050baab" }
+    { "binding": "DB", "database_name": "life-v2", "database_id": "7c97d2ab-eaf7-4eb4-a94f-93758a4a0484" }
   ]
-  // secrets (wrangler secret put): APP_TOKEN, FEED_TOKEN, VAPID_JWK
+  // secrets (wrangler secret put): APP_TOKEN, FEED_TOKEN, MCP_TOKEN, PUSH_TOKEN, VAPID_JWK, SESSION_SECRET
+  // optional: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, OWNER_GITHUB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_GOOGLE, SIGNUP=open, CANVAS_ICS
 }
