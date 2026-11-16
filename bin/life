@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// CLI for the Life app. Config: ~/.config/life/config.json -> { "url": "...", "token": "...", "feed": "..." }
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const cfgPath = join(homedir(), '.config/life/config.json');
+let cfg;
+try { cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.error(`missing ${cfgPath}`); process.exit(1); }
+
+const DONE = new Set(['done', 'rejected', 'ghosted', 'dead', 'thanked', 'merged', 'out', 'bought', 'offer', 'paused']);
+const CHECK_DONE = { shop: 'bought', pantry: 'out', person: 'thanked', startup: 'replied', app: 'applied', class: 'done', project: 'merged' };
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch(`${cfg.url}/api/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${r.status} ${t}`);
+  return t ? JSON.parse(t) : null;
+}
+
+function parseFlags(args) {
+  const pos = [], flags = {};
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('--')) {
+      const k = args[i].slice(2);
+      const v = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true;
+      flags[k] = v;
+    } else pos.push(args[i]);
+  }
+  return { pos, flags };
+}
+const today = () => new Date().toLocaleDateString('en-CA');
+function relDate(s) {
+  if (!s || s === true) return null;
+  const m = /^\+(\d+)$/.exec(s);
+  if (m) { const d = new Date(); d.setDate(d.getDate() + Number(m[1])); return d.toLocaleDateString('en-CA'); }
+  if (s === 'today') return today();
+  if (s === 'tomorrow') return relDate('+1');
+  return s.replace(' ', 'T');
+}
+const short = (id) => id.slice(0, 8);
+const fmt = (it) => `${short(it.id)}  ${(it.date || '').padEnd(16)}  ${it.kind.padEnd(10)} ${(it.status || '').padEnd(11)} ${it.title}${it.data?.role ? ' — ' + it.data.role : ''}${it.data?.class ? ' [' + it.data.class + ']' : ''}`;
+
+async function find(prefix) {
+  const items = await api('items');
+  const hits = items.filter((i) => i.id.startsWith(prefix));
+  if (hits.length !== 1) throw new Error(hits.length ? `ambiguous id ${prefix}` : `no item ${prefix}`);
+  return hits[0];
+}
+
+const HELP = `life — CLI for the Life app (${cfg.url})
+
+  life today                       overdue + today + next 7 days
+  life ls [kind,...] [--all]       list items (open only unless --all)
+  life add <kind> <title> [--date YYYY-MM-DD[ HH:MM]|today|tomorrow|+N] [--status s] [--<field> value ...]
+  life set <id> [--title t] [--date d] [--status s] [--<field> value ...]
+  life done <id>                   mark done (kind-appropriate status)
+  life rm <id>
+  life show <id>
+  life import <file.json>          bulk insert {"items":[...]}
+  life settings [key] [json]       read or write a setting
+  life token | url | feed
+
+kinds: task app jobevent startup person class assignment project pantry shop meal lift weigh
+ids: any unique prefix (first 8 chars shown in lists)`;
+
+const [cmd, ...rest] = process.argv.slice(2);
+const { pos, flags } = parseFlags(rest);
+
+try {
+  switch (cmd) {
+    case 'today': {
+      const t = today();
+      const wk = relDate('+7');
+      const items = (await api('items')).filter((i) => i.date && !DONE.has(i.status) && !['lift', 'weigh', 'meal', 'shop', 'class'].includes(i.kind));
+      const groups = [
+        ['OVERDUE', items.filter((i) => i.date.slice(0, 10) < t && i.kind !== 'pantry')],
+        ['TODAY', items.filter((i) => i.date.slice(0, 10) === t && i.kind !== 'pantry')],
+        ['USE SOON (food)', items.filter((i) => i.kind === 'pantry' && i.date.slice(0, 10) <= relDate('+2'))],
+        ['NEXT 7 DAYS', items.filter((i) => i.date.slice(0, 10) > t && i.date.slice(0, 10) <= wk && i.kind !== 'pantry')],
+      ];
+      for (const [h, g] of groups) if (g.length) console.log(`\n${h}\n${g.map(fmt).join('\n')}`);
+      break;
+    }
+    case 'ls': {
+      const kinds = pos[0];
+      let items = await api('items' + (kinds ? `?kind=${kinds}` : ''));
+      if (!flags.all) items = items.filter((i) => !DONE.has(i.status));
+      console.log(items.map(fmt).join('\n') || '(none)');
+      break;
+    }
+    case 'add': {
+      const [kind, ...t] = pos;
+      if (!kind || !t.length) throw new Error('usage: life add <kind> <title> ...');
+      const { date, status, ...data } = flags;
+      for (const k of Object.keys(data)) if (k === 'ingredients') data[k] = String(data[k]).split(',').map((s) => s.trim());
+      const it = await api('items', 'POST', { kind, title: t.join(' '), date: relDate(date), status: status || null, data });
+      console.log(fmt(it));
+      break;
+    }
+    case 'set': {
+      const it = await find(pos[0]);
+      const { title, date, status, ...data } = flags;
+      const p = { data };
+      if (title) p.title = title;
+      if (date) p.date = date === 'none' ? null : relDate(date);
+      if (status) { p.status = status; data[`${status}_on`] = today(); }
+      console.log(fmt(await api(`items/${it.id}`, 'PATCH', p)));
+      break;
+    }
+    case 'done': {
+      const it = await find(pos[0]);
+      const status = CHECK_DONE[it.kind] || 'done';
+      console.log(fmt(await api(`items/${it.id}`, 'PATCH', { status, data: { [`${status}_on`]: today() } })));
+      break;
+    }
+    case 'rm': { const it = await find(pos[0]); await api(`items/${it.id}`, 'DELETE'); console.log('deleted', it.title); break; }
+    case 'show': console.log(JSON.stringify(await find(pos[0]), null, 2)); break;
+    case 'import': {
+      const j = JSON.parse(readFileSync(pos[0], 'utf8'));
+      console.log(await api('bulk', 'POST', { items: j.items || j }));
+      break;
+    }
+    case 'settings': {
+      if (pos[1]) { await api(`settings/${pos[0]}`, 'PUT', JSON.parse(pos[1])); console.log('ok'); }
+      else { const s = await api('settings'); console.log(JSON.stringify(pos[0] ? s[pos[0]] : s, null, 2)); }
+      break;
+    }
+    case 'token': console.log(cfg.token); break;
+    case 'url': console.log(`${cfg.url}/#/today?token=${cfg.token}`); break;
+    case 'feed': console.log(cfg.feed); break;
+    default: console.log(HELP);
+  }
+} catch (e) {
+  console.error('error:', e.message);
+  process.exit(1);
+}

@@ -1,0 +1,10 @@
+node_modules
+.wrangler
+.dev.vars
+.secrets
+.mcp-token
+seed.json
+meals-extra.json
+meals-extra2.json
+apps-script/
+migrate/data/
