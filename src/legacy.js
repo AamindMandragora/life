@@ -1,7 +1,7 @@
 // v1 compatibility: /api/items, /api/bulk, /api/settings, /api/export keep their old shape
 // ({id, kind, title, status, date, data}) so v1 scripts and the old CLI keep working after a cut-over.
 import * as db from './db.js';
-import { mergeForms, linkIndex } from '../public/model.js';
+import { mergeForms, linkIndex, expandRule, addDay } from '../public/model.js';
 import { json } from './api.js';
 
 const TO_KIND = { application: 'app', interview: 'jobevent', course: 'class', class: 'meeting' };
@@ -23,12 +23,19 @@ function toItem(e, ctx) {
     if (ses.length) data.sessions = ses.map((s) => ({ id: s.id, start: s.date, minutes: s.minutes, done: s.status === 'done' }));
   }
   if (e.tags.length) data.tags = e.tags;
-  return { id: e.id, kind: kindOf(e), title: e.title, status: e.status, date: e.date, data, created_at: e.created_at, updated_at: e.updated_at };
+  let date = e.date;
+  if (e.rrule && ctx?.today) {
+    // v1 clients don't know about recurrence: show the next occurrence (skips and moves applied).
+    const next = expandRule(e.rrule, e.date, ctx.today, addDay(ctx.today, 120)).map((st) => { const ov = e.data.occ?.[st.slice(0, 10)]; return ov?.skip ? null : ov?.start || st; }).filter(Boolean).sort()[0];
+    if (next) date = next;
+    data.rrule = e.rrule;
+  }
+  return { id: e.id, kind: kindOf(e), title: e.title, status: e.status, date, data, created_at: e.created_at, updated_at: e.updated_at };
 }
 
 async function ctxFor(env, uid) {
   const all = await db.loadAll(env, uid);
-  return { all, byId: new Map(all.entries.map((e) => [e.id, e])), L: linkIndex(all.links) };
+  return { all, byId: new Map(all.entries.map((e) => [e.id, e])), L: linkIndex(all.links), today: (await db.localNow(env, uid, all.settings)).slice(0, 10) };
 }
 
 // v1 item → v2 entry (+links).
