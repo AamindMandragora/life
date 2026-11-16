@@ -1,35 +1,25 @@
 #!/usr/bin/env node
-// CLI for the Life app. Config: ~/.config/life/config.json -> { "url": "...", "token": "...", "feed": "..." }
+// CLI for Life v2. Config: ~/.config/life/config.json -> { "url": "...", "token": "...", "feed": "..." }
+// (set LIFE_CONFIG to use another file, e.g. ~/.config/life/v2.json while testing v2)
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const cfgPath = join(homedir(), '.config/life/config.json');
+const cfgPath = process.env.LIFE_CONFIG || join(homedir(), '.config/life/config.json');
 let cfg;
 try { cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.error(`missing ${cfgPath}`); process.exit(1); }
 
-const DONE = new Set(['done', 'rejected', 'ghosted', 'dead', 'thanked', 'merged', 'out', 'bought', 'offer', 'paused']);
-const CHECK_DONE = { shop: 'bought', pantry: 'out', person: 'thanked', startup: 'replied', app: 'applied', class: 'done', project: 'merged' };
-
 async function api(path, method = 'GET', body) {
-  const r = await fetch(`${cfg.url}/api/${path}`, {
-    method,
-    headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const r = await fetch(`${cfg.url}/api/v2/${path}`, { method, headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const t = await r.text();
   if (!r.ok) throw new Error(`${r.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-
 function parseFlags(args) {
   const pos = [], flags = {};
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith('--')) {
-      const k = args[i].slice(2);
-      const v = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true;
-      flags[k] = v;
-    } else pos.push(args[i]);
+    if (args[i].startsWith('--')) { const k = args[i].slice(2); flags[k] = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : true; }
+    else pos.push(args[i]);
   }
   return { pos, flags };
 }
@@ -43,88 +33,108 @@ function relDate(s) {
   return s.replace(' ', 'T');
 }
 const short = (id) => id.slice(0, 8);
-const fmt = (it) => `${short(it.id)}  ${(it.date || '').padEnd(16)}  ${it.kind.padEnd(10)} ${(it.status || '').padEnd(11)} ${it.title}${it.data?.role ? ' — ' + it.data.role : ''}${it.data?.class ? ' [' + it.data.class + ']' : ''}`;
+const kind = (e) => e.form || e.type;
+const fmt = (e) => `${short(e.id)}  ${(e.date || '').padEnd(16)}  ${kind(e).padEnd(11)} ${(e.status || '').padEnd(10)} ${e.title}${e.rrule ? '  (' + e.rrule + ')' : ''}${e.tags?.length ? '  #' + e.tags.join(' #') : ''}`;
 
-async function find(prefix) {
-  const items = await api('items');
-  const hits = items.filter((i) => i.id.startsWith(prefix));
-  if (hits.length !== 1) throw new Error(hits.length ? `ambiguous id ${prefix}` : `no item ${prefix}`);
-  return hits[0];
-}
+const HELP = `life: CLI for Life v2 (${cfg.url})
 
-const HELP = `life — CLI for the Life app (${cfg.url})
-
-  life today                       overdue + today + next 7 days
-  life ls [kind,...] [--all]       list items (open only unless --all)
-  life add <kind> <title> [--date YYYY-MM-DD[ HH:MM]|today|tomorrow|+N] [--status s] [--<field> value ...]
-  life set <id> [--title t] [--date d] [--status s] [--<field> value ...]
-  life done <id>                   mark done (kind-appropriate status)
+  life today [date]                 agenda (events incl. recurring, due, overdue, calories)
+  life add "<text>"                 quick-add language, e.g. life add "HW 12 374 due dec 8 9pm"
+  life add <form> <title> [--date d] [--status s] [--tag t] [--notes n] [--<field> v ...]
+  life ls [form|type,...] [--tag t] [--all] [--q text]
+  life show <id>                    entry with links
+  life set <id> [--title t] [--date d|none] [--status s] [--notes n] [--tag a,b] [--<field> v ...]
+  life done <id> [--on YYYY-MM-DD]  mark done (recurring events: one occurrence)
+  life skip <id> <YYYY-MM-DD>       skip one occurrence of a recurring event
   life rm <id>
-  life show <id>
-  life import <file.json>          bulk insert {"items":[...]}
-  life settings [key] [json]       read or write a setting
+  life link <from> <type> <to>      before | during | after | part-of | about | session-of
+  life eat "<food> [kcal] [Np] [Nc] [Nf]"   e.g. life eat "chicken bowl 600 45p 50c 15f"
+  life cal [date]                   calories and macros vs target
+  life tags                         tags with counts
+  life import <file.json>           {"entries":[...]}
+  life settings [key] [json]
   life token | url | feed
 
-kinds: task app jobevent startup person class assignment project pantry shop meal lift weigh
+forms: task event thing log assignment application shop interview chat class gym session course project person startup friend goal pantry meal place food lift weigh
 ids: any unique prefix (first 8 chars shown in lists)`;
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { pos, flags } = parseFlags(rest);
+const TYPES = ['task', 'event', 'thing', 'log'];
 
 try {
   switch (cmd) {
     case 'today': {
-      const t = today();
-      const wk = relDate('+7');
-      const items = (await api('items')).filter((i) => i.date && !DONE.has(i.status) && !['lift', 'weigh', 'meal', 'shop', 'class'].includes(i.kind));
-      const groups = [
-        ['OVERDUE', items.filter((i) => i.date.slice(0, 10) < t && i.kind !== 'pantry')],
-        ['TODAY', items.filter((i) => i.date.slice(0, 10) === t && i.kind !== 'pantry')],
-        ['USE SOON (food)', items.filter((i) => i.kind === 'pantry' && i.date.slice(0, 10) <= relDate('+2'))],
-        ['NEXT 7 DAYS', items.filter((i) => i.date.slice(0, 10) > t && i.date.slice(0, 10) <= wk && i.kind !== 'pantry')],
-      ];
-      for (const [h, g] of groups) if (g.length) console.log(`\n${h}\n${g.map(fmt).join('\n')}`);
-      break;
-    }
-    case 'ls': {
-      const kinds = pos[0];
-      let items = await api('items' + (kinds ? `?kind=${kinds}` : ''));
-      if (!flags.all) items = items.filter((i) => !DONE.has(i.status));
-      console.log(items.map(fmt).join('\n') || '(none)');
+      const d = await api('day' + (pos[0] ? '/' + relDate(pos[0]) : ''));
+      console.log(`${d.weekday} ${d.date}  (now ${d.now.slice(11)})`);
+      const sec = (h, xs, f) => { if (xs.length) console.log(`\n${h}\n${xs.map(f).join('\n')}`); };
+      sec('EVENTS', d.events, (e) => `${short(e.id)}  ${e.start.slice(11) || 'all day'}  ${e.title}${e.location ? ' · ' + e.location : ''}${e.done ? '  [done]' : ''}${e.before ? '  before: ' + e.before.join(', ') : ''}`);
+      sec('DUE', d.due, (e) => `${short(e.id)}  ${(e.date.slice(11) || '').padEnd(5)}  ${e.title}  [${e.form || e.type}]${e.done ? ' [done]' : ''}`);
+      sec('OVERDUE', d.overdue, fmt);
+      sec('CHECK IN', d.friend_checkins, (f) => `${short(f.id)}  ${f.title}`);
+      console.log(`\nCALORIES  ${d.calories.eaten}/${d.calories.target} kcal · P ${d.calories.protein}/${d.calories.protein_target} · C ${d.calories.carbs}/${d.calories.carbs_target} · F ${d.calories.fat}/${d.calories.fat_target}`);
       break;
     }
     case 'add': {
-      const [kind, ...t] = pos;
-      if (!kind || !t.length) throw new Error('usage: life add <kind> <title> ...');
-      const { date, status, ...data } = flags;
-      for (const k of Object.keys(data)) if (k === 'ingredients') data[k] = String(data[k]).split(',').map((s) => s.trim());
-      const it = await api('items', 'POST', { kind, title: t.join(' '), date: relDate(date), status: status || null, data });
-      console.log(fmt(it));
+      if (pos.length >= 2 && !pos[0].includes(' ') && (await api('forms'))[pos[0]]) {
+        const [form, ...t] = pos;
+        const { date, status, tag, notes, minutes, rrule, ...data } = flags;
+        for (const k of Object.keys(data)) if (k === 'ingredients') data[k] = String(data[k]).split(',').map((s) => s.trim());
+        const e = await api('entries', 'POST', { form: TYPES.includes(form) ? null : form, type: TYPES.includes(form) ? form : undefined, title: t.join(' '), date: relDate(date), status: status || undefined, tags: tag ? String(tag).split(',') : undefined, notes, minutes, rrule, data });
+        console.log(fmt(e));
+      } else {
+        const r = await api('quick', 'POST', { text: pos.join(' '), form: flags.form, dry_run: !!flags['dry-run'] });
+        if (flags['dry-run']) console.log(JSON.stringify(r, null, 2)); else for (const e of r.created) console.log(fmt(e));
+      }
       break;
     }
+    case 'ls': {
+      const f = pos[0] || '';
+      const q = new URLSearchParams();
+      for (const x of f.split(',').filter(Boolean)) (TYPES.includes(x) ? q.append('type', x) : q.append('form', x));
+      if (flags.tag) q.set('tag', flags.tag);
+      if (flags.q) q.set('q', flags.q);
+      if (!flags.all) q.set('open', '1');
+      const items = await api('entries?' + q);
+      console.log(items.map(fmt).join('\n') || '(none)');
+      break;
+    }
+    case 'show': console.log(JSON.stringify(await api(`entries/${pos[0]}`), null, 2)); break;
     case 'set': {
-      const it = await find(pos[0]);
-      const { title, date, status, ...data } = flags;
+      const { title, date, status, notes, tag, minutes, rrule, ...data } = flags;
       const p = { data };
       if (title) p.title = title;
       if (date) p.date = date === 'none' ? null : relDate(date);
-      if (status) { p.status = status; data[`${status}_on`] = today(); }
-      console.log(fmt(await api(`items/${it.id}`, 'PATCH', p)));
+      if (status) p.status = status;
+      if (notes) p.notes = notes;
+      if (minutes) p.minutes = Number(minutes);
+      if (rrule) p.rrule = rrule === 'none' ? null : rrule;
+      if (tag) p.tags = String(tag).split(',');
+      console.log(fmt(await api(`entries/${pos[0]}`, 'PATCH', p)));
       break;
     }
-    case 'done': {
-      const it = await find(pos[0]);
-      const status = CHECK_DONE[it.kind] || 'done';
-      console.log(fmt(await api(`items/${it.id}`, 'PATCH', { status, data: { [`${status}_on`]: today() } })));
+    case 'done': console.log(fmt(await api(`entries/${pos[0]}/done`, 'POST', { on: flags.on }))); break;
+    case 'skip': console.log(fmt(await api(`entries/${pos[0]}`, 'PATCH', { occ: { [pos[1]]: { skip: true } } }))); break;
+    case 'rm': { const r = await api(`entries/${pos[0]}`, 'DELETE'); console.log('deleted', r.title); break; }
+    case 'link': { const [from, type, to] = pos; const l = await api('links', 'POST', { from, to, type }); console.log('linked', short(l.from_id), l.type, short(l.to_id)); break; }
+    case 'eat': {
+      const text = pos.join(' ');
+      const r = await api('quick', 'POST', { text: /kcal|cal\b/.test(text) ? text : text.replace(/\s(\d{2,4})(?=\s|$)/, ' $1 kcal'), form: 'food' });
+      const e = r.created[0];
+      console.log(`logged ${e.title} · ${e.data.kcal ?? '?'} kcal`);
+      const c = await api('calories');
+      console.log(`today ${c.kcal}/${c.target_kcal} kcal · ${c.remaining_kcal} left · P ${c.protein}/${c.target_protein}g`);
       break;
     }
-    case 'rm': { const it = await find(pos[0]); await api(`items/${it.id}`, 'DELETE'); console.log('deleted', it.title); break; }
-    case 'show': console.log(JSON.stringify(await find(pos[0]), null, 2)); break;
-    case 'import': {
-      const j = JSON.parse(readFileSync(pos[0], 'utf8'));
-      console.log(await api('bulk', 'POST', { items: j.items || j }));
+    case 'cal': {
+      const c = await api('calories' + (pos[0] ? '/' + relDate(pos[0]) : ''));
+      console.log(`${c.date}: ${c.kcal}/${c.target_kcal} kcal (${c.remaining_kcal} left) · P ${c.protein}/${c.target_protein} · C ${c.carbs}/${c.target_carbs} · F ${c.fat}/${c.target_fat}`);
+      for (const i of c.items) console.log(`  ${i.at.slice(11)}  ${String(i.kcal ?? '?').padStart(4)} kcal  ${i.title}`);
+      if (c.avg_kcal_7d) console.log(`7-day avg ${c.avg_kcal_7d}${c.est_loss_lb_per_week != null ? ` · ~${c.est_loss_lb_per_week} lb/week` : ''}`);
       break;
     }
+    case 'tags': for (const [t, v] of Object.entries(await api('tags')).sort()) console.log(`${String(v.count || 0).padStart(4)}  #${t}${v.tile ? '  (area)' : ''}`); break;
+    case 'import': { const j = JSON.parse(readFileSync(pos[0], 'utf8')); console.log(`created ${(await api('entries', 'POST', j.entries || j)).length}`); break; }
     case 'settings': {
       if (pos[1]) { await api(`settings/${pos[0]}`, 'PUT', JSON.parse(pos[1])); console.log('ok'); }
       else { const s = await api('settings'); console.log(JSON.stringify(pos[0] ? s[pos[0]] : s, null, 2)); }

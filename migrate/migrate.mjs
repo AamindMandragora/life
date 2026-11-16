@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Migrates a Life v1 database (a sqlite file made from `wrangler d1 export`) to the v2 schema.
-// Usage: node migrate/migrate.mjs <v1.db> <out.sql> [--ics <school.ics>] [--url https://life-v2...] [--feed-token X]
+// Usage: node migrate/migrate.mjs <v1.db> <out.sql> [--ics <school.ics>] [--url https://life-v2...] [--feed-token X] [--keep-push]
 // Output is a full SQL script (schema + data) for an empty v2 D1 database. IDs of v1 items are preserved.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -219,7 +219,8 @@ if (icsPath) {
 // ----- settings -----
 const outSettings = {};
 for (const [k, v] of Object.entries(settings)) {
-  if (['gym', 'places', 'push_subs', 'push_last', 'feed_url'].includes(k)) continue;
+  if (['gym', 'places', 'feed_url'].includes(k)) continue;
+  if (['push_subs', 'push_last'].includes(k) && !args.includes('--keep-push')) continue; // device subscriptions only survive if VAPID_JWK is kept too
   outSettings[k] = v;
 }
 outSettings.tz ||= TZ;

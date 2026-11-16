@@ -1,21 +1,14 @@
 {
   "name": "life",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "docs": "cp API.md public/api.md",
+    "deploy": "cp API.md public/api.md && wrangler deploy",
+    "migrate": "node migrate/migrate.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
-  "dependencies": {
-    "ical.js": "^2.2.1"
-  },
-  "devDependencies": {
-    "wrangler": "^4.162.0"
-  },
-  "private": true
+  "dependencies": { "ical.js": "^2.2.1" },
+  "devDependencies": { "wrangler": "^4.162.0" }
 }

@@ -104,21 +104,36 @@ export default {
         await db.putSetting(env, uid, 'pushcal:' + name, { updated: new Date().toISOString(), events: clean });
         return json({ ok: true, events: clean.length });
       }
-      if (p.startsWith('/api/')) {
-        if (p === '/api/v2' || p === '/api/v2/') return v2(req, env, url, null);
-        const who = await apiUser(req, env);
-        if (!who) return json({ error: 'unauthorized' }, 401);
-        const parts = p.split('/').filter(Boolean);
-        const isV2 = parts[1] === 'v2';
-        const [res, id] = isV2 ? parts.slice(2) : parts.slice(1);
-        const sh = await shared(req, env, url, who.uid, res, id);
-        if (sh) return sh;
-        if (isV2) return await v2(req, env, url, who.uid);
-        return (await legacy(req, env, url, who.uid)) || json({ error: 'not found' }, 404);
-      }
+      if (p.startsWith('/api/v2') && req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+      if (p.startsWith('/api/v2')) return withCors(await api(req, env, url, p));
+      if (p.startsWith('/api/')) return await api(req, env, url, p);
     } catch (e) {
       return errJson(e);
     }
     return env.ASSETS.fetch(req);
   },
 };
+
+// Bearer-token API is callable from any origin (the SDK); cookies are never sent cross-origin with "*".
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-life', 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS', 'access-control-max-age': '86400' };
+function withCors(r) {
+  const h = new Headers(r.headers);
+  for (const [k, v] of Object.entries(CORS)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
+}
+async function api(req, env, url, p) {
+  try {
+    if (p === '/api/v2' || p === '/api/v2/') return await v2(req, env, url, null);
+    const who = await apiUser(req, env);
+    if (!who) return json({ error: 'unauthorized' }, 401);
+    const parts = p.split('/').filter(Boolean);
+    const isV2 = parts[1] === 'v2';
+    const [res, id] = isV2 ? parts.slice(2) : parts.slice(1);
+    const sh = await shared(req, env, url, who.uid, res, id);
+    if (sh) return sh;
+    if (isV2) return await v2(req, env, url, who.uid);
+    return (await legacy(req, env, url, who.uid)) || json({ error: 'not found' }, 404);
+  } catch (e) {
+    return errJson(e);
+  }
+}
