@@ -906,3 +906,7 @@ dialog { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 }
 main > .list:first-child, main > .stats:first-child, main > .ehead:first-child { margin-top: 14px; }
 .map + .list { margin-top: 12px; }
+.picker { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.pick { padding: 11px 2px 9px; gap: 5px; font-size: 12px; line-height: 1.2; text-align: center; border-radius: 14px; justify-content: flex-start; min-height: 70px; overflow-wrap: anywhere; }
+#sheet-form h3:has(+ .picker) { margin: 16px 2px 6px; }
+@media (min-width: 640px) { .picker { grid-template-columns: repeat(5, minmax(0, 1fr)); } .pick { font-size: 13px; } }
