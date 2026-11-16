@@ -696,7 +696,10 @@ function quickCtx() {
 // The tag of the page you're on gets added to quick-adds made there.
 const pageTag = () => (S.tab === 't' ? S.tagPath : BUILTIN.has(S.tab) && !['calendar', 'places'].includes(S.tab) ? S.tab : null);
 function parseDock(raw) {
-  const p = parseQuick(raw, quickCtx());
+  // On Food > Today the dock logs food ("oatmeal 300" = 300 kcal) unless it's clearly a grocery or another form was picked.
+  const eating = S.tab === 'food' && (!S.sub || S.sub === 'today') && !S.qKind && !/^\s*(buy|get|grab|pick up)\b/i.test(raw);
+  if (eating && !/kcal|cals?\b|calories/i.test(raw)) raw = raw.replace(/(^|\s)(\d{2,4})(?=\s|$)/, '$1$2 kcal');
+  const p = parseQuick(raw, eating ? { ...quickCtx(), form: 'food' } : quickCtx());
   if (p.form === 'food' && p.data.kcal == null) {
     const m = of('meal').find((x) => x.title.toLowerCase().includes(p.title.toLowerCase()) || p.title.toLowerCase().includes(x.title.toLowerCase().split(' (')[0]));
     if (m) { p.title = m.title; p.data.kcal = Number(m.data.kcal) || null; p.data.protein = Number(m.data.protein) || null; if (m.data.carbs != null) p.data.carbs = Number(m.data.carbs); if (m.data.fat != null) p.data.fat = Number(m.data.fat); p.parent = { id: m.id, type: 'about' }; }
@@ -1813,7 +1816,7 @@ document.addEventListener('click', async (e) => {
   const occKey = el.closest('[data-occ]')?.dataset.occ || null;
   try {
     if (act === 'settings') { e.preventDefault(); openSettings(); }
-    else if (act === 'fab') openPicker({ date: S.day });
+    else if (act === 'fab') { const q = $('#qin'); if (q?.value.trim()) q.form.requestSubmit(); else openPicker({ date: S.day }); }
     else if (act === 'pickDay') { e.preventDefault(); S.day = el.dataset.d; if (el.dataset.home || S.tab === 'calendar') location.hash = '#/'; render(); }
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
     else if (act === 'setView') { S.view = el.dataset.v; try { localStorage.setItem('life-view', S.view); } catch {} render(); }
