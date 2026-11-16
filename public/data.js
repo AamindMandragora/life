@@ -1,89 +1,13 @@
-// Static configuration: item kinds, default gym plan, shelf-life presets, outreach templates.
-
-export const KINDS = {
-  task: {
-    label: 'Task', title: 'Task', statuses: ['todo', 'done'], date: 'Due', check: true, sessions: true, prep: true, primary: [],
-    fields: [['location', 'Where', 'loc'], ['minutes', 'Length (min)', 'number'], ['area', 'Area', 'select', ['life', 'gym', 'food', 'jobs', 'school']], ['notes', 'Notes', 'textarea']],
-  },
-  event: {
-    label: 'Event', title: 'Event', statuses: ['upcoming', 'done'], date: 'When', check: true, prep: true, primary: ['location'],
-    fields: [['location', 'Where', 'loc'], ['minutes', 'Length (min)', 'number'], ['notes', 'Notes', 'textarea']],
-  },
-  app: {
-    primary: ['role', 'link'],
-    label: 'Application', title: 'Company', statuses: ['wishlist', 'applied', 'oa', 'interview', 'offer', 'rejected', 'ghosted'], date: 'Next deadline',
-    fields: [['role', 'Role'], ['link', 'Posting link', 'url'], ['applied', 'Applied on', 'date'], ['notes', 'Notes', 'textarea']],
-  },
-  jobevent: {
-    label: 'OA / Interview', title: 'Company', statuses: ['upcoming', 'done'], date: 'When', check: true, sessions: true, prep: true, primary: ['type'],
-    fields: [['type', 'Type', 'select', ['OA', 'Phone screen', 'Technical', 'Behavioral', 'Final round', 'Recruiter call']], ['location', 'Where', 'loc'], ['minutes', 'Length (min)', 'number'], ['link', 'Link', 'url'], ['prep', 'Prep plan', 'textarea'], ['notes', 'Notes', 'textarea']],
-  },
-  startup: {
-    primary: ['contact', 'hook'],
-    label: 'Startup to email', title: 'Startup', statuses: ['idea', 'drafted', 'sent', 'followed-up', 'replied', 'dead'], date: 'Follow up on',
-    fields: [['contact', 'Founder / contact'], ['email', 'Email'], ['link', 'Website', 'url'], ['hook', 'Why them (one specific line)', 'textarea'], ['notes', 'Notes', 'textarea']],
-  },
-  person: {
-    prep: true, primary: ['company', 'ask'],
-    label: 'Person', title: 'Name', statuses: ['to-reach', 'messaged', 'scheduled', 'chatted', 'thanked'], date: 'Next step / chat time',
-    fields: [['company', 'Company'], ['role', 'Role'], ['location', 'Where', 'loc'], ['minutes', 'Length (min)', 'number'], ['how', 'How you found them'], ['link', 'LinkedIn / email'], ['ask', 'What you want to learn', 'textarea'], ['notes', 'Chat notes', 'textarea']],
-  },
-  goal: {
-    label: 'Goal', title: 'Goal', statuses: ['active', 'done'], date: 'By', dateOnly: true, primary: ['metric', 'target'], noRemind: true,
-    fields: [['metric', 'Track it by', 'select', ['manual', 'weight lost (lb)', 'gym days / week', 'hangouts / week', 'applications', 'new recipes / week']], ['target', 'Target', 'number'], ['progress', 'Progress (manual goals)', 'number'], ['notes', 'Notes', 'textarea']],
-  },
-  friend: {
-    label: 'Friend', title: 'Name', statuses: null, date: 'Next check-in', dateOnly: true, primary: ['every'], noRemind: true,
-    fields: [['every', 'Check in every', 'select', ['day', '3 days', 'week', '2 weeks', 'month']], ['action', 'Reminder says', 'select', ['Check in with', 'Call', 'Text']], ['time', 'Remind at', 'time'], ['contact', 'Phone / handle'], ['notes', 'Notes (what\'s going on with them)', 'textarea']],
-  },
-  class: {
-    primary: [],
-    label: 'Class', title: 'Class', statuses: ['active', 'done'],
-    fields: [['location', 'Room / building', 'loc'], ['link', 'Course site', 'url'], ['notes', 'Notes', 'textarea']],
-  },
-  assignment: {
-    label: 'Assignment', title: 'Assignment', statuses: ['todo', 'doing', 'done'], date: 'Due', check: true, sessions: true, primary: ['class'],
-    fields: [['class', 'Class', 'class'], ['location', 'Where', 'loc'], ['link', 'Link', 'url'], ['notes', 'Notes', 'textarea']],
-  },
-  project: {
-    sessions: true, primary: ['next'],
-    label: 'Project / OSS', title: 'Project', statuses: ['idea', 'active', 'pr-open', 'merged', 'paused'], date: 'Next milestone',
-    fields: [['type', 'Type', 'select', ['project', 'oss', 'research']], ['link', 'Repo / PR link', 'url'], ['next', 'Next step'], ['notes', 'Notes', 'textarea']],
-  },
-  pantry: {
-    primary: ['qty', 'where'], noRemind: true,
-    label: 'Food on hand', title: 'Item', statuses: ['in', 'out'], date: 'Use by', dateOnly: true,
-    fields: [['qty', 'Amount', 'qty'], ['where', 'Where', 'select', ['fridge', 'freezer', 'pantry']], ['notes', 'Notes', 'textarea']],
-  },
-  shop: {
-    primary: ['store', 'qty'],
-    label: 'To buy', title: 'Item', statuses: ['need', 'bought'], check: true,
-    fields: [['store', 'Store', 'place'], ['qty', 'Amount', 'qty'], ['priority', 'Priority', 'select', ['now', 'soon', 'later']], ['where', 'Keep in', 'select', ['fridge', 'freezer', 'pantry', 'gear']], ['shelf', 'Lasts (days)', 'number'], ['notes', 'Notes', 'textarea']],
-  },
-  meal: {
-    primary: ['ingredients', 'steps'],
-    label: 'Meal', title: 'Meal', cuisines: ['indian', 'mexican', 'italian', 'american', 'asian'], statuses: null,
-    fields: [['cuisine', 'Cuisine', 'select', ['indian', 'mexican', 'italian', 'american', 'asian']], ['ingredients', 'Ingredients (comma separated, add "?" for optional)', 'list'], ['minutes', 'Time (min)', 'number'], ['servings', 'Servings', 'number'], ['kcal', '~kcal per serving', 'number'], ['protein', '~protein g per serving', 'number'], ['steps', 'Steps (one per line)', 'textarea'], ['source_url', 'Recipe link', 'url'], ['notes', 'Notes', 'textarea']],
-  },
-};
-
-// What the + button offers, in order.
-export const PICK = [
-  ['task', 'check'], ['event', 'star'], ['assignment', 'doc'], ['jobevent', 'jobs'],
-  ['app', 'send'], ['person', 'person'], ['startup', 'rocket'], ['shop', 'cart'],
-  ['friend', 'people'], ['goal', 'target'], ['pantry', 'box'], ['project', 'code'], ['meal', 'food'], ['class', 'cap'],
-];
+// Static presets: default gym plan, shelf-life presets, outreach templates. Forms and tags live in model.js.
 
 export const REMIND = [['', 'Default'], ['none', 'No reminder'], ['0', 'At the time'], ['15', '15 min before'], ['60', '1 hour before'], ['180', '3 hours before'], ['1440', '1 day before']];
 export const PREP_LEAD = [['night', 'Night before (8pm)'], ['morning', 'Morning of (9am)'], ['180', '3 hours before'], ['1440', '1 day before'], ['2880', '2 days before']];
-
-export const DONE = new Set(['done', 'rejected', 'ghosted', 'dead', 'thanked', 'merged', 'out', 'bought', 'offer', 'paused']);
 
 // When a status changes, optionally push the date forward so a follow-up shows up on the calendar.
 export const FOLLOWUP = {
   startup: { sent: 5, 'followed-up': 7 },
   person: { messaged: 5, chatted: 0 },
-  app: { applied: null },
+  application: { applied: null },
 };
 
 export const SHELF = [
@@ -146,7 +70,6 @@ export const DEFAULT_GYM = {
 };
 
 export const DEFAULT_TARGETS = { people: 5, startups: 3, apps: 10, hangouts: 2 };
-export const EVERY_DAYS = { day: 1, '3 days': 3, week: 7, '2 weeks': 14, month: 30 };
 
 export const PLAYBOOK = {
   steps: [

@@ -56,12 +56,12 @@ export const FORMS = {
   friend: { type: 'thing', label: 'Friend', title: 'Name', tags: ['social'], dateLabel: 'Next check-in', dateOnly: true, primary: ['every'], fields: [['every', 'Check in every', 'select', ['day', '3 days', 'week', '2 weeks', 'month']], ['action', 'Reminder says', 'select', ['Check in with', 'Call', 'Text']], ['time', 'Remind at', 'time'], ['contact', 'Phone / handle']] },
   goal: { type: 'thing', label: 'Goal', tags: ['goals'], statuses: ['active', 'done'], done: ['done'], dateLabel: 'By', dateOnly: true, primary: ['metric', 'target'], fields: [['metric', 'Track it by', 'select', ['manual', 'weight lost (lb)', 'gym days / week', 'hangouts / week', 'applications', 'new recipes / week', 'calories on target / week']], ['target', 'Target', 'number'], ['progress', 'Progress (manual goals)', 'number']] },
   pantry: { type: 'thing', label: 'Food on hand', title: 'Item', tags: ['food'], statuses: ['in', 'out'], done: ['out'], dateLabel: 'Use by', dateOnly: true, primary: ['qty', 'where'], fields: [['qty', 'Amount', 'qty'], ['where', 'Where', 'select', ['fridge', 'freezer', 'pantry']]] },
-  meal: { type: 'thing', label: 'Recipe', title: 'Recipe', tags: ['food'], primary: ['ingredients', 'steps'], fields: [['cuisine', 'Cuisine', 'select', ['indian', 'mexican', 'italian', 'american', 'asian']], ['ingredients', 'Ingredients (comma separated, add "?" for optional)', 'list'], ['minutes', 'Time (min)', 'number'], ['servings', 'Servings', 'number'], ['kcal', 'kcal per serving', 'number'], ['protein', 'Protein g per serving', 'number'], ['steps', 'Steps (one per line)', 'textarea'], ['source_url', 'Recipe link', 'url']] },
+  meal: { type: 'thing', label: 'Recipe', title: 'Recipe', tags: ['food'], primary: ['ingredients', 'steps'], fields: [['cuisine', 'Cuisine', 'select', ['indian', 'mexican', 'italian', 'american', 'asian']], ['ingredients', 'Ingredients (comma separated, add "?" for optional)', 'list'], ['minutes', 'Time (min)', 'number'], ['servings', 'Servings', 'number'], ['kcal', 'kcal per serving', 'number'], ['protein', 'Protein g per serving', 'number'], ['carbs', 'Carbs g per serving', 'number'], ['fat', 'Fat g per serving', 'number'], ['steps', 'Steps (one per line)', 'textarea'], ['source_url', 'Recipe link', 'url']] },
   place: { type: 'thing', label: 'Place', title: 'Name', tags: ['places'], fields: [['address', 'Address'], ['walk', 'Walk (min)', 'number'], ['bus', 'Bus (min)', 'number']] },
   plan: { type: 'thing', label: 'Gym plan', title: 'Plan', tags: ['gym'], fields: [] },
 
   // logs
-  food: { type: 'log', label: 'Food', title: 'What you ate', tags: ['food'], dateLabel: 'When', primary: ['kcal', 'protein'], fields: [['kcal', 'kcal', 'number'], ['protein', 'Protein (g)', 'number'], ['servings', 'Servings', 'number']] },
+  food: { type: 'log', label: 'Food', title: 'What you ate', tags: ['food'], dateLabel: 'When', primary: ['kcal', 'protein', 'carbs', 'fat'], fields: [['kcal', 'kcal', 'number'], ['protein', 'Protein (g)', 'number'], ['carbs', 'Carbs (g)', 'number'], ['fat', 'Fat (g)', 'number'], ['servings', 'Servings', 'number']] },
   lift: { type: 'log', label: 'Workout', tags: ['gym'], fields: [] },
   weigh: { type: 'log', label: 'Weigh-in', tags: ['gym'], fields: [['lbs', 'Weight (lb)', 'number']] },
 };
@@ -284,11 +284,15 @@ export function calorieTargets(profile = {}, latestLbs = null) {
   }
   out.kcal ||= 2000;
   out.protein ||= 150;
+  // Fat ~27% of calories; carbs fill the rest. Both overridable in the profile.
+  out.fat = Number(p.fat_target) || Math.round((out.kcal * 0.27) / 9 / 5) * 5;
+  out.carbs = Number(p.carbs_target) || Math.max(50, Math.round((out.kcal - out.protein * 4 - out.fat * 9) / 4 / 5) * 5);
   return out;
 }
 export function foodTotals(logs, ymd) {
   const day = logs.filter((l) => l.type === 'log' && l.form === 'food' && l.date && l.date.slice(0, 10) === ymd);
-  return { kcal: Math.round(day.reduce((n, l) => n + (Number(l.data?.kcal) || 0), 0)), protein: Math.round(day.reduce((n, l) => n + (Number(l.data?.protein) || 0), 0)), items: day };
+  const sum = (k) => Math.round(day.reduce((n, l) => n + (Number(l.data?.[k]) || 0), 0));
+  return { kcal: sum('kcal'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat'), items: day };
 }
 
 // ---------- reminder wording ----------

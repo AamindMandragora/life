@@ -23,7 +23,7 @@ Forms (field presets; omit form for a plain task/event/thing/log):
 ${formDocs}
 Recurring events: per-occurrence changes go in update_entry.occ {"YYYY-MM-DD": {"skip": true} | {"start": "...", "done": true}}. The gym schedule is recurring form=gym events; skip a gym day by setting occ[date].skip.
 quick_add takes the app's quick-add language, e.g. "HW 11 374 due dec 1 9pm", "buy chicken", "interview with Modular fri 2pm - bring resume", "chicken bowl 600 kcal 45p".
-Calories: log_food (title + kcal/protein, or a meal id), calories shows today's total vs target. Shopping: shop tasks use data.store ("H Mart" for meat, "Schnucks" otherwise), data.qty, data.priority (now|soon|later).
+Calories: log_food (title + kcal/protein/carbs/fat, or a meal id), calories shows today's total vs target. Shopping: shop tasks use data.store ("H Mart" for meat, "Schnucks" otherwise), data.qty, data.priority (now|soon|later).
 Never add emoji or check marks to titles or notes unless the user typed them. When the user mentions an OA, interview, deadline, coffee chat, startup, grocery or event, add it here. For events, suggest prep tasks (gifts, things to bring) as "before" links.`;
 
 const entrySchema = {
@@ -46,7 +46,7 @@ const TOOLS = [
   { name: 'delete_entry', description: 'Permanently delete an entry (its work sessions go too; cascade_before also deletes its prep tasks).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, cascade_before: { type: 'boolean' } }, required: ['id'] } },
   { name: 'link', description: `Link two entries: from -> to with a type (${Object.keys(LINK_TYPES).join(', ')}, or custom). offset_min is optional.`, inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, type: { type: 'string' }, offset_min: { type: 'number' } }, required: ['from', 'to', 'type'] } },
   { name: 'unlink', description: 'Remove a link by its id (see get_entry).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
-  { name: 'log_food', description: 'Log food eaten. Give title with kcal/protein, or meal (a recipe id) and servings to use its per-serving numbers.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, kcal: { type: 'number' }, protein: { type: 'number' }, meal: { type: 'string' }, servings: { type: 'number' }, date: { type: 'string' }, notes: { type: 'string' } } } },
+  { name: 'log_food', description: 'Log food eaten. Give title with kcal and macros (protein/carbs/fat grams), or meal (a recipe id) and servings to use its per-serving numbers.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, kcal: { type: 'number' }, protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' }, meal: { type: 'string' }, servings: { type: 'number' }, date: { type: 'string' }, notes: { type: 'string' } } } },
   { name: 'calories', description: 'Calories and protein eaten on a day vs target, the items, and the last 7 days.', inputSchema: { type: 'object', properties: { date: { type: 'string' } } } },
   { name: 'shopping_list', description: 'Current shopping list grouped by store and priority, plus what is in the pantry.', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_tags', description: 'All tags with entry counts and area settings.', inputSchema: { type: 'object', properties: {} } },
@@ -101,14 +101,14 @@ const handlers = {
   async unlink(env, uid, { id }) { return db.deleteLink(env, uid, id); },
   async log_food(env, uid, a) {
     const nowL = await db.localNow(env, uid);
-    let { title, kcal, protein, servings = 1, meal, date, notes } = a;
+    let { title, kcal, protein, carbs, fat, servings = 1, meal, date, notes } = a;
     const links = [];
-    if (meal) { const r = await db.getEntry(env, uid, meal); title ||= r.title; kcal ??= (Number(r.data.kcal) || 0) * servings; protein ??= (Number(r.data.protein) || 0) * servings; links.push({ type: 'about', to: r.id }); }
+    if (meal) { const r = await db.getEntry(env, uid, meal); title ||= r.title; kcal ??= (Number(r.data.kcal) || 0) * servings; protein ??= (Number(r.data.protein) || 0) * servings; if (r.data.carbs != null) carbs ??= Number(r.data.carbs) * servings; if (r.data.fat != null) fat ??= Number(r.data.fat) * servings; links.push({ type: 'about', to: r.id }); }
     if (!title) throw new Error('title or meal is required');
-    const [made] = await db.createEntries(env, uid, [{ type: 'log', form: 'food', title, date: date || nowL, notes, data: { kcal: kcal != null ? Math.round(kcal) : null, protein: protein != null ? Math.round(protein) : null, servings: servings !== 1 ? servings : null }, links }]);
+    const [made] = await db.createEntries(env, uid, [{ type: 'log', form: 'food', title, date: date || nowL, notes, data: { kcal: kcal != null ? Math.round(kcal) : null, protein: protein != null ? Math.round(protein) : null, carbs: carbs != null ? Math.round(carbs) : null, fat: fat != null ? Math.round(fat) : null, servings: servings !== 1 ? servings : null }, links }]);
     const all = await db.loadAll(env, uid);
     const c = calories(all, made.date.slice(0, 10));
-    return { logged: slim(made), today: { eaten: c.kcal, target: c.target_kcal, remaining: c.remaining_kcal, protein: c.protein, protein_target: c.target_protein } };
+    return { logged: slim(made), today: { eaten: c.kcal, target: c.target_kcal, remaining: c.remaining_kcal, protein: c.protein, protein_target: c.target_protein, carbs: c.carbs, carbs_target: c.target_carbs, fat: c.fat, fat_target: c.target_fat } };
   },
   async calories(env, uid, { date }) {
     const all = await db.loadAll(env, uid);

@@ -13,9 +13,9 @@ export function calories(all, day) {
   const logged = week.filter((w) => w.kcal > 0 && w.date < day); // complete days only
   const avg = logged.length ? Math.round(logged.reduce((n, w) => n + w.kcal, 0) / logged.length) : null;
   return {
-    date: day, kcal: t.kcal, protein: t.protein, target_kcal: tg.kcal, target_protein: tg.protein, remaining_kcal: tg.kcal - t.kcal,
+    date: day, kcal: t.kcal, protein: t.protein, carbs: t.carbs, fat: t.fat, target_kcal: tg.kcal, target_protein: tg.protein, target_carbs: tg.carbs, target_fat: tg.fat, remaining_kcal: tg.kcal - t.kcal,
     maintenance_kcal: tg.tdee, avg_kcal_7d: avg, est_loss_lb_per_week: avg && tg.tdee && logged.length >= 2 ? Math.round(((tg.tdee - avg) * 7 / 3500) * 10) / 10 : null,
-    items: t.items.map((l) => ({ id: l.id, title: l.title, at: l.date, kcal: l.data.kcal, protein: l.data.protein, notes: l.notes || undefined })),
+    items: t.items.map((l) => ({ id: l.id, title: l.title, at: l.date, kcal: l.data.kcal, protein: l.data.protein, carbs: l.data.carbs, fat: l.data.fat, notes: l.notes || undefined })),
     week,
   };
 }
@@ -40,7 +40,7 @@ export function dayAgenda(all, day, nowLocal) {
     now: nowLocal, date: day, weekday: dowOf(day),
     events, due, overdue, someday,
     friend_checkins: friends, calendar_events: cal,
-    calories: { eaten: c.kcal, target: c.target_kcal, protein: c.protein, protein_target: c.target_protein },
+    calories: { eaten: c.kcal, target: c.target_kcal, protein: c.protein, protein_target: c.target_protein, carbs: c.carbs, carbs_target: c.target_carbs, fat: c.fat, fat_target: c.target_fat },
     note: 'Google/Outlook ICS calendars are only loaded in the app; pushed calendars are included.',
   };
 }

@@ -116,17 +116,19 @@ export async function v2(req, env, url, uid) {
   if (res === 'food' && m === 'POST') {
     const b = await body();
     const nowL = await db.localNow(env, uid);
-    let { title, kcal, protein, servings = 1, meal, date } = b;
+    let { title, kcal, protein, carbs, fat, servings = 1, meal, date } = b;
     const links = [];
     if (meal) {
       const r = await db.getEntry(env, uid, meal);
       title ||= r.title;
       kcal ??= (Number(r.data.kcal) || 0) * Number(servings);
       protein ??= (Number(r.data.protein) || 0) * Number(servings);
+      if (r.data.carbs != null) carbs ??= Number(r.data.carbs) * Number(servings);
+      if (r.data.fat != null) fat ??= Number(r.data.fat) * Number(servings);
       links.push({ type: 'about', to: r.id });
     }
     if (!title) throw db.httpError(400, 'title or meal is required');
-    const [made] = await db.createEntries(env, uid, [{ type: 'log', form: 'food', title, date: date || nowL, notes: b.notes, data: { kcal: kcal != null ? Math.round(Number(kcal)) : null, protein: protein != null ? Math.round(Number(protein)) : null, servings: Number(servings) !== 1 ? Number(servings) : null }, links }]);
+    const [made] = await db.createEntries(env, uid, [{ type: 'log', form: 'food', title, date: date || nowL, notes: b.notes, data: { kcal: kcal != null ? Math.round(Number(kcal)) : null, protein: protein != null ? Math.round(Number(protein)) : null, carbs: carbs != null ? Math.round(Number(carbs)) : null, fat: fat != null ? Math.round(Number(fat)) : null, servings: Number(servings) !== 1 ? Number(servings) : null }, links }]);
     return json(made, 201);
   }
   if (res === 'quick' && m === 'POST') {

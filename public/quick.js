@@ -31,8 +31,10 @@ export function parseQuick(raw, ctx = {}) {
   if (kcalM || ateM) {
     const data = {};
     if (kcalM) { data.kcal = Number(kcalM[1]); cut(kcalM[0]); }
-    const pm = s.match(/\s(\d{1,3})\s*g?\s*(?:p|protein|g protein)(?=\s)/i);
-    if (pm) { data.protein = Number(pm[1]); cut(pm[0]); }
+    for (const [k, re] of [['protein', /\s(\d{1,3})\s*g?\s*(?:p|protein)(?=\s)/i], ['carbs', /\s(\d{1,3})\s*g?\s*(?:c|carbs?)(?=\s)/i], ['fat', /\s(\d{1,3})\s*g?\s*(?:f|fat)(?=\s)/i]]) {
+      const mm = s.match(re);
+      if (mm) { data[k] = Number(mm[1]); cut(mm[0]); }
+    }
     if (ateM) s = s.replace(/^\s(?:ate|had|eat)\s/i, ' ');
     const t = s.replace(/\s+/g, ' ').trim();
     return { type: 'log', form: 'food', title: cap(t || 'Food'), date: now, status: null, tags: tags.length ? tags : ['food'], data, prep: [], parent: null, rrule: null, minutes: null };

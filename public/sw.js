@@ -1,6 +1,6 @@
 // Network-first for everything; falls back to cache so the app shell opens offline.
-const CACHE = 'life-v23';
-const SHELL = ['/', '/index.html', '/app.js', '/data.js', '/style.css', '/vendor/ical.min.js', '/manifest.webmanifest', '/icons/icon.svg'];
+const CACHE = 'life-v2-1';
+const SHELL = ['/', '/index.html', '/app.js', '/data.js', '/model.js', '/quick.js', '/style.css', '/vendor/ical.min.js', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
