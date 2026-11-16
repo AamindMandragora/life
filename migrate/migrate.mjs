@@ -219,13 +219,13 @@ if (icsPath) {
 // ----- settings -----
 const outSettings = {};
 for (const [k, v] of Object.entries(settings)) {
-  if (['gym', 'places', 'feed_url'].includes(k)) continue;
+  if (['gym', 'places'].includes(k)) continue;
   if (['push_subs', 'push_last'].includes(k) && !args.includes('--keep-push')) continue; // device subscriptions only survive if VAPID_JWK is kept too
   outSettings[k] = v;
 }
 outSettings.tz ||= TZ;
 const base = flag('url'), ft = flag('feed-token');
-if (base && ft) outSettings.feed_url = `${base}/cal/${ft}.ics`;
+if (base && ft) outSettings.feed_url = `${base}/cal/${ft}.ics`; // new feed token; otherwise the v1 feed_url is kept
 
 // ----- SQL -----
 const s = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
