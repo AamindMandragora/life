@@ -946,3 +946,5 @@ main > .list:first-child, main > .stats:first-child, main > .ehead:first-child {
   .sessrow .sess-act { grid-column: 2; grid-row: 2; }
   .sessrow .x { grid-column: 3; grid-row: 1; }
 }
+/* tasks tab */
+section h2 .h-link{float:right;font:500 12px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink-3);text-decoration:none}

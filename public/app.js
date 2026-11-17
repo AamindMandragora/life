@@ -471,7 +471,7 @@ function dayEntries(ymd) {
   for (const o of occs) {
     const isGym = fk(o.e) === 'gym';
     const dn = isGym ? of('lift').some((l) => l.date === ymd) : o.recurring ? o.done : done(o.e);
-    if (!o.timed) { anytime.push({ it: o.e, area: areaOf(o.e), o }); continue; }
+    if (!o.timed || o.e.type === 'task') { anytime.push({ it: o.e, area: areaOf(o.e), o }); continue; }
     timed.push({ type: 'occ', o, it: o.e, start: o.start, end: o.end, title: occTitle(o), area: areaOf(o.e), done: dn, loc: o.location, gym: isGym });
   }
   for (const f of of('friend')) {
@@ -484,13 +484,11 @@ function dayEntries(ymd) {
     const overdueToday = ymd === t && due < t;
     if (!(logged || onCadence || overdueToday)) continue;
     const title = `${f.data.action || 'Check in with'} ${f.title}`;
-    if (f.data.time) {
-      const st = `${ymd}T${f.data.time}`;
-      timed.push({ type: 'item', it: f, start: st, end: addMinutes(st, 15), title, area: areaOf(f), done: logged });
-    } else anytime.push({ it: f, area: areaOf(f) });
+    anytime.push({ it: f, area: areaOf(f) }); // check-ins are tasks: not on the timeline
+    void title;
   }
   for (const it of itemsOn(ymd)) {
-    if (isTimed(it.date)) {
+    if (isTimed(it.date) && it.type !== 'task') {
       const dur = durOf(it);
       timed.push({ type: 'item', it, start: it.date.slice(0, 16), end: addMinutes(it.date, dur), title: it.title, area: areaOf(it), done: done(it), loc: it.data.location, deadline: dur === 0 });
     } else anytime.push({ it, area: areaOf(it) });
@@ -655,11 +653,43 @@ function viewHome() {
   const dayHtml = `${cats}${pills}${wide ? '' : prep}
     ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}
     ${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
-    ${section('Anytime', an.length ? `<div class="list">${an.map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '')}
+    ${section('Due', anRows(an.filter((x) => x.it.type === 'task')), ` <a class="h-link" href="#/tasks">All tasks ›</a>`)}
+    ${section('Anytime', anRows(an.filter((x) => x.it.type !== 'task')))}
     ${section('Someday', list(someday))}
     ${sectionLink}${errs}`;
   if (wide) return `${weekBar()}<div class="home-wide"><div class="hw-day">${dayHtml}</div><aside class="hw-side">${overview(d)}</aside></div>`;
   return `${weekBar()}${viewSeg}${dayHtml}`;
+}
+const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
+
+// ---------- tasks: every open task by due date ----------
+function nextOcc(e) {
+  const t = today();
+  const os = occurrences([e], addDays(t, -14), addDays(t, 60), S.forms).filter((o) => !o.done);
+  return os.find((o) => o.start.slice(0, 10) >= t) || os[os.length - 1] || null;
+}
+function viewTasks() {
+  const t = today();
+  const cat = S.cat || 'all';
+  const keep = (x) => cat === 'all' || areaOf(x) === cat;
+  const rows = [];
+  for (const i of S.items) {
+    if (i.type !== 'task' || fk(i) === 'shop' || !keep(i)) continue;
+    if (i.rrule) { const o = nextOcc(i); if (o) rows.push({ d: o.start, html: occListRow(o) }); continue; }
+    if (done(i)) continue;
+    rows.push({ d: i.date || '', html: row(i, { showKind: true }) });
+  }
+  const wkEnd = addDays(weekStart(t), 6);
+  const groups = [['<span class="late-t">Overdue</span>', (d) => d && d.slice(0, 10) < t], ['Today', (d) => d && d.slice(0, 10) === t], ['Tomorrow', (d) => d && d.slice(0, 10) === addDays(t, 1)],
+    ['This week', (d) => d && d.slice(0, 10) <= wkEnd], ['Later', (d) => !!d], ['No date', () => true]];
+  const used = new Set();
+  const out = groups.map(([h, test]) => {
+    const g = rows.filter((r) => !used.has(r) && test(r.d)).sort((a, b) => a.d.localeCompare(b.d));
+    g.forEach((r) => used.add(r));
+    return g.length ? section(h, `<div class="list">${g.map((r) => r.html).join('')}</div>`) : '';
+  }).join('');
+  const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
+  return cats + (out || empty('Nothing to do.'));
 }
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
@@ -1862,7 +1892,7 @@ async function showLogin() {
 }
 
 // ---------- render & routing ----------
-const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar };
+const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks };
 function render() {
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
@@ -1887,20 +1917,21 @@ function render() {
   back.textContent = '‹ ' + (up ? areaLabel(up) : 'Home');
   const dd = new Date(S.day + 'T12:00:00');
   $('#today-label').innerHTML = home || tab === 'calendar' ? `${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
-  const label = tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
-  const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || tab;
+  const label = tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
+  const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
   $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
   document.title = home ? 'Life' : `${label} · Life`;
   $('#cal-btn').classList.toggle('on', tab === 'calendar');
+  $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
-  const nav = ['home', 'calendar', 'places', 'e'].includes(tab) ? '' : weekNav();
+  const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
   view.innerHTML = nav + (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]());
   fades(view);
 }
 function fabForm() {
   const map = {
-    home: 'task', gym: 'task', calendar: 'task', places: 'place', projects: 'task', social: 'friend', goals: 'goal',
+    home: 'task', tasks: 'task', gym: 'task', calendar: 'task', places: 'place', projects: 'task', social: 'friend', goals: 'goal',
     food: { today: 'food', cook: 'meal', meals: 'meal', have: 'pantry', buy: 'shop' },
     jobs: { pipeline: 'application', events: 'interview', startups: 'startup', people: 'person', playbook: 'person' },
     school: { due: 'assignment', classes: 'course', week: 'class' },
