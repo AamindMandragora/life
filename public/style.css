@@ -910,3 +910,19 @@ main > .list:first-child, main > .stats:first-child, main > .ehead:first-child {
 .pick { padding: 11px 2px 9px; gap: 5px; font-size: 12px; line-height: 1.2; text-align: center; border-radius: 14px; justify-content: flex-start; min-height: 70px; overflow-wrap: anywhere; }
 #sheet-form h3:has(+ .picker) { margin: 16px 2px 6px; }
 @media (min-width: 640px) { .picker { grid-template-columns: repeat(5, minmax(0, 1fr)); } .pick { font-size: 13px; } }
+
+/* overlapping / simultaneous items: one card, a time track per item */
+.cluster { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); margin-bottom: 8px; overflow: hidden; }
+.cluster.live { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--now, #e5484d) 75%, transparent), var(--shadow); }
+.cl-h { display: flex; align-items: baseline; gap: 8px; padding: 9px 14px 7px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); position: relative; }
+.cl-h b { font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.cl-h .now-badge { position: static; margin-left: auto; }
+.cluster .tl-c .row, .cluster .row { background: none !important; border: 0 !important; box-shadow: none !important; margin: 0 !important; border-radius: 0 !important; padding-bottom: 4px; }
+.cl-i { border-bottom: 1px solid var(--line); padding-bottom: 9px; }
+.cl-i:last-child { border-bottom: 0; }
+.cl-i.live { background: color-mix(in srgb, var(--now, #e5484d) 5%, transparent); }
+.cl-i.done .trk span { opacity: .35; }
+.trk { position: relative; height: 6px; margin: 0 14px 0 58px; border-radius: 99px; background: var(--surface-2); }
+.trk span { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--bc, var(--ink-3)); min-width: 6px; }
+.trk span.pt { width: 6px !important; margin-left: -3px; }
+.trk i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--now, #e5484d); border-radius: 2px; }

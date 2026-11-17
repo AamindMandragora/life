@@ -495,22 +495,44 @@ function streamRow(e) {
 }
 function stream(timed) {
   if (!timed.length) return '';
-  const sorted = [...timed].sort((a, b) => a.start.localeCompare(b.start));
+  const sorted = [...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   const now = localIso(new Date());
   const showNow = sorted[0].start.slice(0, 10) === today();
+  const endOf = (e) => (e.deadline || e.end < e.start ? e.start : e.end);
+  // Group things that overlap (or start at the same minute) into one cluster.
+  const groups = [];
+  for (const e of sorted) {
+    const g = groups.at(-1);
+    if (g && (e.start < g.end || e.start === g.start)) { g.items.push(e); if (endOf(e) > g.end) g.end = endOf(e); }
+    else groups.push({ start: e.start, end: endOf(e), items: [e] });
+  }
   let placed = !showNow;
   const nowRow = () => { placed = true; return `<div class="tl-now"><span>${fmtTime(now.slice(11, 16))}</span></div>`; };
   const inside = (e) => showNow && !e.deadline && e.start <= now && now < e.end;
-  if (sorted.some(inside)) placed = true;
-  let labeled = false;
-  const card = (e) => {
+  const badge = () => `<span class="now-badge">${fmtTime(now.slice(11, 16))}</span>`;
+  const single = (e) => {
     if (!inside(e)) return streamRow(e);
-    const label = !labeled; labeled = true;
+    placed = true;
     const span = new Date(e.end) - new Date(e.start);
     const pct = Math.max(4, Math.min(96, ((new Date(now) - new Date(e.start)) / span) * 100));
-    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}<i class="now-tick"></i>${label ? `<span class="now-badge">${fmtTime(now.slice(11, 16))}</span>` : ''}</div>`;
+    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}<i class="now-tick"></i>${badge()}</div>`;
   };
-  return `<div class="tl">${sorted.map((e) => `${!placed && e.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(e.start)}<small>${ampm(e.start)}</small></div><div class="tl-c">${card(e)}</div></div>`).join('')}${!placed ? nowRow() : ''}</div>`;
+  const mins = (l) => new Date(l).getTime() / 60000;
+  const cluster = (g) => {
+    const t0 = mins(g.start), span = Math.max(1, mins(g.end) - t0);
+    const pct = (l) => Math.max(0, Math.min(100, ((mins(l) - t0) / span) * 100));
+    const nowIn = showNow && g.start <= now && now < g.end;
+    if (nowIn) placed = true;
+    const same = g.items.every((e) => e.start === g.start);
+    const head = `<div class="cl-h"><b>${fmtTime(g.start.slice(11, 16))}–${fmtTime(g.end.slice(11, 16))}</b><span>${g.items.length} ${same ? 'at once' : 'overlapping'}</span>${nowIn ? badge() : ''}</div>`;
+    const rows = g.items.map((e) => {
+      const l = pct(e.start), w = Math.max(e.deadline ? 0 : 2, pct(endOf(e)) - l);
+      const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
+      return `<div class="cl-i ${inside(e) ? 'live' : ''} ${e.done ? 'done' : ''}">${streamRow(e)}<div class="trk" aria-hidden="true"><span class="${e.deadline ? 'pt' : ''}" style="left:${l.toFixed(1)}%;width:${w.toFixed(1)}%;--bc:${color}"></span>${nowIn ? `<i style="left:${pct(now).toFixed(1)}%"></i>` : ''}</div></div>`;
+    }).join('');
+    return `<div class="cluster ${nowIn ? 'live' : ''}">${head}${rows}</div>`;
+  };
+  return `<div class="tl">${groups.map((g) => `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed ? nowRow() : ''}</div>`;
 }
 
 function weekBar() {
