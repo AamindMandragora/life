@@ -65,15 +65,8 @@ export async function v2(req, env, url, uid) {
     } else {
       if (sub === 'links' && m === 'GET') return json(await db.listLinks(env, uid, (await db.getEntry(env, uid, id)).id));
       if (sub === 'done' && m === 'POST') {
-        const e = await db.getEntry(env, uid, id);
         const b = await req.json().catch(() => ({}));
-        if (e.rrule) {
-          const on = b.on || sp.on;
-          if (!on) throw db.httpError(400, 'Recurring event: pass {"on": "YYYY-MM-DD"} for the occurrence');
-          return json(await db.updateEntry(env, uid, e.id, { occ: { [on]: { done: b.undo ? null : true } } }, forms));
-        }
-        const f = forms[formKey(e)];
-        return json(await db.updateEntry(env, uid, e.id, { status: b.undo ? f?.statuses?.[0] ?? null : doneStatus(formKey(e), forms) }, forms));
+        return json(await db.completeEntry(env, uid, id, { on: b.on || sp.on, undo: b.undo }, forms));
       }
       if (m === 'GET') {
         const e = await db.getEntry(env, uid, id);

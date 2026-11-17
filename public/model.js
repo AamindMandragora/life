@@ -46,7 +46,7 @@ export const FORMS = {
   chat: { type: 'event', label: 'Coffee chat', title: 'With', tags: ['jobs'], statuses: ['upcoming', 'done'], done: ['done'], dateLabel: 'When', check: true, remind: 30, defaultMinutes: 30, prep: true, fields: [LOC, LEN, ['link', 'Link', 'url']] },
   class: { type: 'event', label: 'Class meeting', title: 'Class', tags: ['school'], statuses: null, dateLabel: 'Starts', defaultMinutes: 50, remind: null, recur: true, prep: true, parent: 'course', fields: [LOC, LEN] },
   gym: { type: 'event', label: 'Gym session', title: 'Gym', tags: ['gym'], statuses: null, dateLabel: 'Starts', defaultMinutes: 55, remind: null, recur: true, fields: [['location', 'Where', 'loc'], LEN] },
-  session: { type: 'event', label: 'Work session', statuses: ['upcoming', 'done'], done: ['done'], dateLabel: 'When', check: true, remind: 5, defaultMinutes: 60, fields: [LEN] },
+  session: { type: 'event', label: 'Work session', statuses: ['upcoming', 'done'], done: ['done'], dateLabel: 'When', check: true, remind: 5, defaultMinutes: 60, fields: [LEN, ['actual', 'Actual (min)', 'number']] },
 
   // things
   course: { type: 'thing', label: 'Course', title: 'Course', tags: ['school'], statuses: ['active', 'done'], done: ['done'], fields: [['link', 'Course site', 'url'], ['location', 'Room / building', 'loc']] },
@@ -59,6 +59,7 @@ export const FORMS = {
   meal: { type: 'thing', label: 'Recipe', title: 'Recipe', tags: ['food'], primary: ['ingredients', 'steps'], fields: [['cuisine', 'Cuisine', 'select', ['indian', 'mexican', 'italian', 'american', 'asian']], ['ingredients', 'Ingredients (comma separated, add "?" for optional)', 'list'], ['minutes', 'Time (min)', 'number'], ['servings', 'Servings', 'number'], ['kcal', 'kcal per serving', 'number'], ['protein', 'Protein g per serving', 'number'], ['carbs', 'Carbs g per serving', 'number'], ['fat', 'Fat g per serving', 'number'], ['steps', 'Steps (one per line)', 'textarea'], ['source_url', 'Recipe link', 'url']] },
   place: { type: 'thing', label: 'Place', title: 'Name', tags: ['places'], fields: [['address', 'Address'], ['walk', 'Walk (min)', 'number'], ['bus', 'Bus (min)', 'number']] },
   plan: { type: 'thing', label: 'Gym plan', title: 'Plan', tags: ['gym'], fields: [] },
+  template: { type: 'thing', label: 'Template', title: 'Name', fields: [] },
 
   // logs
   food: { type: 'log', label: 'Food', title: 'What you ate', tags: ['food'], dateLabel: 'When', primary: ['kcal', 'protein', 'carbs', 'fat'], fields: [['kcal', 'kcal', 'number'], ['protein', 'Protein (g)', 'number'], ['carbs', 'Carbs (g)', 'number'], ['fat', 'Fat (g)', 'number'], ['servings', 'Servings', 'number']] },
@@ -221,9 +222,9 @@ export function describeRule(rrule) {
 export function occurrences(entries, fromYmd, toYmd, forms = FORMS) {
   const out = [];
   for (const e of entries) {
-    if (e.type !== 'event' || !e.date) continue;
+    if (!e.date || !(e.type === 'event' || (e.type === 'task' && e.rrule))) continue;
     const f = forms[formKey(e)] || FORMS.event;
-    const baseMin = e.minutes ?? f.defaultMinutes ?? 60;
+    const baseMin = e.minutes ?? (e.type === 'task' ? 0 : f.defaultMinutes ?? 60);
     if (!e.rrule) {
       const d = e.date.slice(0, 10);
       const endDay = isTimed(e.date) ? addMin(e.date, baseMin).slice(0, 10) : d;
@@ -262,6 +263,69 @@ function occ(e, key, start, minutes, done, ov, recurring) {
     moved: !!ov.start,
     occId: recurring ? `${e.id}@${key}` : e.id,
   };
+}
+
+// ---------- repeating tasks ----------
+// Fixed cadence: a task with an rrule (one occurrence per day, done per occurrence in data.occ).
+// After done: data.repeat = {after: N}; completing it moves the due date N days past the completion day.
+export const repeatsAfter = (e) => Number(e?.data?.repeat?.after) || 0;
+export function nextAfterDone(e, todayYmd) {
+  const n = repeatsAfter(e);
+  const d = addDay(todayYmd, n);
+  return isTimed(e.date) ? d + e.date.slice(10, 16) : d;
+}
+
+// ---------- saved views: a tag defined as a search ----------
+// Query language: words match title/notes; type:task form:a,b tag:school -tag:x status:todo open done
+// due:today|tomorrow|week|overdue|none|<7d|>3d   has:date   repeat
+export function parseQuery(q) {
+  const out = { words: [], conds: [] };
+  for (const tok of String(q || '').match(/-?\w+:"[^"]*"|-?\w+:\S+|"[^"]*"|\S+/g) || []) {
+    const neg = tok.startsWith('-');
+    const t = neg ? tok.slice(1) : tok;
+    const m = t.match(/^(\w+):(.*)$/);
+    if (m) out.conds.push({ k: m[1].toLowerCase(), v: m[2].replace(/^"|"$/g, ''), neg });
+    else if (/^(open|done|repeat)$/i.test(t)) out.conds.push({ k: t.toLowerCase(), v: '', neg });
+    else out.words.push(t.replace(/^"|"$/g, '').toLowerCase());
+  }
+  return out;
+}
+export function matchQuery(q, e, { today, forms = FORMS } = {}) {
+  const p = typeof q === 'string' ? parseQuery(q) : q;
+  const hay = `${e.title} ${e.notes || ''}`.toLowerCase();
+  if (!p.words.every((w) => hay.includes(w))) return false;
+  for (const c of p.conds) {
+    const vs = c.v.split(',').map((x) => x.trim()).filter(Boolean);
+    let ok;
+    switch (c.k) {
+      case 'type': ok = vs.includes(e.type); break;
+      case 'form': ok = vs.includes(formKey(e)); break;
+      case 'tag': ok = vs.some((t) => hasTag(e, normTag(t))); break;
+      case 'status': ok = vs.includes(e.status); break;
+      case 'open': ok = !isDone(e, forms); break;
+      case 'done': ok = isDone(e, forms); break;
+      case 'repeat': ok = !!(e.rrule || repeatsAfter(e)); break;
+      case 'has': ok = vs.every((k) => (k === 'date' ? !!e.date : k === 'notes' ? !!e.notes : e.data?.[k] != null)); break;
+      case 'due': {
+        const d = e.date?.slice(0, 10);
+        const v = c.v.toLowerCase();
+        const t = today || new Date().toISOString().slice(0, 10);
+        const rel = v.match(/^([<>])(\d+)d$/);
+        if (v === 'none') ok = !d;
+        else if (!d) ok = false;
+        else if (v === 'today') ok = d === t;
+        else if (v === 'tomorrow') ok = d === addDay(t, 1);
+        else if (v === 'week') ok = d >= weekStartOf(t) && d <= addDay(weekStartOf(t), 6);
+        else if (v === 'overdue') ok = d < t && !isDone(e, forms);
+        else if (rel) ok = rel[1] === '<' ? d >= t && d <= addDay(t, Number(rel[2])) : d > addDay(t, Number(rel[2]));
+        else ok = d === v;
+        break;
+      }
+      default: ok = e.data?.[c.k] != null && String(e.data[c.k]).toLowerCase() === c.v.toLowerCase();
+    }
+    if (ok === c.neg) return false;
+  }
+  return true;
 }
 
 // ---------- calorie targets ----------

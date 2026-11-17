@@ -21,6 +21,8 @@ Tags are slash paths and classify entries: school, school/CS 374, gym, food, job
 Links relate entries: ${Object.keys(LINK_TYPES).join(', ')}. "before" = prep task to do before an event or person chat; "part-of" = assignment -> course, task -> project; "session-of" = a work-session event for a task; "about" = food log -> recipe, chat -> person.
 Forms (field presets; omit form for a plain task/event/thing/log):
 ${formDocs}
+Repeating tasks: fixed cadence = a task with an rrule (mark one occurrence done with update_entry done + on); "again N days after done" = data.repeat = {after: N} (done moves the due date). Templates are things with form template (data: form, title, minutes, tags, before/during/after task titles). Saved views are tags whose config.query is a search like "type:task open due:<7d tag:school".
+Work sessions: events with form session linked session-of a task/project; data.actual = minutes actually worked.
 Recurring events: per-occurrence changes go in update_entry.occ {"YYYY-MM-DD": {"skip": true} | {"start": "...", "done": true}}. The gym schedule is recurring form=gym events; skip a gym day by setting occ[date].skip.
 quick_add takes the app's quick-add language, e.g. "HW 11 374 due dec 1 9pm", "buy chicken", "interview with Modular fri 2pm - bring resume", "chicken bowl 600 kcal 45p".
 Calories: log_food (title + kcal/protein/carbs/fat, or a meal id), calories shows today's total vs target. Shopping: shop tasks use data.store ("H Mart" for meat, "Schnucks" otherwise), data.qty, data.priority (now|soon|later).
@@ -38,7 +40,7 @@ const entrySchema = {
 };
 const TOOLS = [
   { name: 'get_day', description: 'Agenda for one day: events (incl. recurring classes and gym), tasks and things due, overdue, friend check-ins, pushed calendar events, calories. Also returns the current local date/time. Defaults to today.', inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD; omit for today' } } } },
-  { name: 'find_entries', description: 'List or search entries. Filter by type, form, tag (includes nested tags), status, text, date range. Done entries are excluded unless include_done is true.', inputSchema: { type: 'object', properties: { type: { type: 'string' }, form: { type: 'string', description: 'One form or comma-separated forms' }, tag: { type: 'string' }, status: { type: 'string' }, query: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, include_done: { type: 'boolean' }, limit: { type: 'number', description: 'Default 100' } } } },
+  { name: 'find_entries', description: 'List or search entries. Filter by type, form, tag (includes nested tags), status, text, date range, a saved view (view = its tag path) or an ad-hoc query in the saved-view language (e.g. \'type:task open due:<7d tag:school\'). Done entries are excluded unless include_done is true.', inputSchema: { type: 'object', properties: { view: { type: 'string' }, query: { type: 'string' }, type: { type: 'string' }, form: { type: 'string', description: 'One form or comma-separated forms' }, tag: { type: 'string' }, status: { type: 'string' }, query: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, include_done: { type: 'boolean' }, limit: { type: 'number', description: 'Default 100' } } } },
   { name: 'get_entry', description: 'One entry by id (a unique prefix like the first 8 characters works), with its links resolved to titles.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'add_entries', description: 'Create one or more entries. type is inferred from form when given. Default tags come from the form unless tags is set. links: [{type, to}] links the new entry to existing ones.', inputSchema: { type: 'object', properties: { entries: { type: 'array', items: entrySchema } }, required: ['entries'] } },
   { name: 'quick_add', description: "Create entries from one line of the app's quick-add language (dates, times, #tags, 'every tue thu', '600 kcal', '- bring X' prep tasks). Use dry_run to preview.", inputSchema: { type: 'object', properties: { text: { type: 'string' }, form: { type: 'string', description: 'Force a form' }, dry_run: { type: 'boolean' } }, required: ['text'] } },
@@ -63,7 +65,7 @@ const handlers = {
   },
   async find_entries(env, uid, a) {
     const forms = mergeForms((await db.getSettings(env, uid)).forms);
-    let out = await db.listEntries(env, uid, { type: a.type, form: a.form || a.kind, tag: a.tag, status: a.status, from: a.from, to: a.to, q: a.query }, forms);
+    let out = await db.listEntries(env, uid, { type: a.type, form: a.form || a.kind, tag: a.tag, status: a.status, from: a.from, to: a.to, query: a.query, view: a.view }, forms);
     if (!a.include_done && !a.status) out = out.filter((e) => !isDone(e, forms));
     return { count: out.length, entries: out.slice(0, a.limit || 100).map(slim) };
   },
@@ -90,9 +92,8 @@ const handlers = {
     const forms = mergeForms((await db.getSettings(env, uid)).forms);
     const { id, done, on, ...patch } = a;
     if (done !== undefined) {
-      const e = await db.getEntry(env, uid, id);
-      if (e.rrule) { if (!on) throw new Error('Recurring event: pass on=YYYY-MM-DD'); patch.occ = { ...(patch.occ || {}), [on]: { done: done ? true : null } }; }
-      else patch.status = done ? doneStatus(formKey(e), forms) : forms[formKey(e)]?.statuses?.[0] ?? null;
+      const r = await db.completeEntry(env, uid, id, { on, undo: !done }, forms);
+      if (!Object.keys(patch).length) return slim(r);
     }
     return slim(await db.updateEntry(env, uid, id, patch, forms));
   },

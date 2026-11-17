@@ -33,6 +33,27 @@ link   { id, from_id, to_id, type, offset_min, data }
 
 **rrule** (events only) is RFC 5545: `FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261209`. DTSTART is `date`.
 
+**Repeating tasks** come in two kinds:
+
+- Fixed cadence: a task with an `rrule`. Each occurrence is marked done on its own (`POST /entries/:id/done {on}`).
+- After done: `data.repeat = {after: N}`. Completing it moves `date` to N days after the completion day and appends to `data.log`.
+
+**Templates** are things with `form: template`. Their `data` holds `{form, title, minutes, tags, notes, before[], during[], after[]}`. In the app, `/name rest of line` in the dock applies one.
+
+**Saved views** are tags whose config has a `query`:
+
+- `PUT /tags/due-soon {"label":"Due soon","query":"type:task open due:<7d","tile":true}`
+- Read it with `GET /entries?view=due-soon`, or run a one-off search with `?query=...`.
+- Query language:
+  - plain words match the title and notes
+  - `type:` `form:a,b` `tag:` (`-tag:` excludes) `status:`
+  - `open`, `done`, `repeat`
+  - `due:today|tomorrow|week|overdue|none|<7d|>3d`
+  - `has:date`
+  - quote values that contain spaces: `tag:"school/CS 374"`
+
+**Work sessions** are events with `form: session`, linked `session-of` to a task or project. `minutes` is the planned length and `data.actual` is the minutes actually worked. The app's Start/Stop timer fills `data.actual`.
+
 **data.occ** holds per-occurrence changes: `{"2026-11-19": {"skip": true}}` or `{"2026-11-19": {"start": "2026-11-19T18:00", "done": true}}`.
 
 **tags** are slash paths. `school` matches `school/CS 374`.
@@ -55,12 +76,12 @@ Custom link types are allowed.
 | Method | Path | |
 |---|---|---|
 | GET | `/all` | everything (entries, links, tags, settings, forms) in one call |
-| GET | `/entries?type=&form=&tag=&status=&from=&to=&q=&open=1&limit=` | filter; comma-separated values OR together |
+| GET | `/entries?type=&form=&tag=&status=&from=&to=&q=&open=1&limit=&view=&query=` | filter; comma-separated values OR together; `view`/`query` use the saved-view language |
 | POST | `/entries` | one entry, an array, or `{entries:[...]}`. `links: [{type, to}]` links the new entry. Default tags come from the form |
 | GET | `/entries/:id` | id or a unique prefix (8+ chars); includes `links` |
 | PATCH | `/entries/:id` | fields replace; `data` merges (null deletes); `tags` replaces; `add_tags`/`remove_tags`; `occ` merges per occurrence; `links` adds |
 | DELETE | `/entries/:id?cascade=before` | also deletes its work sessions; `cascade=before` deletes prep tasks too |
-| POST | `/entries/:id/done` | `{on: "YYYY-MM-DD"}` for a recurring event, `{undo: true}` to reopen |
+| POST | `/entries/:id/done` | `{on: "YYYY-MM-DD"}` for one occurrence of a recurring event or task; a repeat-after-done task moves to its next due date; `{undo: true}` to reopen |
 | GET/POST | `/links` (`?entry=id`) | POST `{from, to, type, offset_min}` |
 | DELETE | `/links/:id` | |
 | GET | `/tags` | with counts and area config |
@@ -100,6 +121,9 @@ add GPU backend to cherimoya                  task, part-of cherimoya, projects
 chicken bowl 600 kcal 45p 50c 15f             log/food with macros
 weigh 231.4                                   log/weigh
 call mom tonight #social                      task tagged social
+send one linkedin DM every day 4pm            repeating task (FREQ=DAILY)
+apply to jobs again 2 days after done #jobs   repeating task, data.repeat.after = 2
+water plants every 3 days                     repeating task (FREQ=DAILY;INTERVAL=3)
 ```
 
 ## SDK

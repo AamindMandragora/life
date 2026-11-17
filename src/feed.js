@@ -1,6 +1,7 @@
 // The subscribable ICS feed (Apple Calendar: File > New Calendar Subscription).
 // Times are floating local times, so they show in whatever timezone the phone is in. Recurring events keep their RRULE.
 import { formKey, isDone, isTimed, addMin, addDay, parseRule, FORMS } from '../public/model.js';
+
 import { context, prepAt } from './reminders.js';
 
 const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -62,18 +63,19 @@ export function buildFeed(all) {
     if (!e.date || e.type === 'log') continue;
     const k = formKey(e), f = forms[k] || FORMS[e.type];
     const d = e.data || {};
-    if (e.type === 'event') {
-      const mins = e.minutes ?? f?.defaultMinutes ?? MINUTES[k] ?? 60;
+    if (e.type === 'event' || (e.type === 'task' && e.rrule)) {
+      const isTask = e.type === 'task';
+      const mins = isTask ? e.minutes || 30 : e.minutes ?? f?.defaultMinutes ?? MINUTES[k] ?? 60;
       const title = cx.label(e);
-      const alarms = ALARMS[k] ?? ALARMS.event;
+      const alarms = isTask ? (isTimed(e.date) ? ['PT0M'] : ['PT9H']) : ALARMS[k] ?? ALARMS.event;
       if (e.rrule) {
         const rule = feedRule(e.rrule);
         if (!rule) continue;
         if (d.ext_title || d.external) continue; // also lives in an imported calendar
         const occ = d.occ || {};
-        const exdates = Object.entries(occ).filter(([, v]) => v.skip || v.start).map(([day]) => (isTimed(e.date) ? `${day}${e.date.slice(10, 16)}` : day));
+        const exdates = Object.entries(occ).filter(([, v]) => v.skip || v.start || (isTask && v.done)).map(([day]) => (isTimed(e.date) ? `${day}${e.date.slice(10, 16)}` : day));
         vevent(e.id, title, e.date, mins, alarms, { desc: descOf(e), rrule: rule, exdates });
-        for (const [day, v] of Object.entries(occ)) if (v.start && !v.skip) vevent(`${e.id}-${day}`, title, v.start, v.minutes ?? mins, alarms, { desc: descOf(e) });
+        for (const [day, v] of Object.entries(occ)) if (v.start && !v.skip && !(isTask && v.done)) vevent(`${e.id}-${day}`, title, v.start, v.minutes ?? mins, alarms, { desc: descOf(e) });
         continue;
       }
       if (isDone(e, forms)) continue;

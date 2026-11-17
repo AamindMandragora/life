@@ -1,5 +1,5 @@
 // When each push reminder fires, in local floating time ('YYYY-MM-DDTHH:MM'). Used by the cron in worker.js.
-import { FORMS, formKey, isDone, occurrences, linkIndex, addMin, addDay, isTimed, reminderLabel, dowOf } from '../public/model.js';
+import { FORMS, formKey, isDone, occurrences, linkIndex, addMin, addDay, isTimed, reminderLabel, dowOf, repeatsAfter } from '../public/model.js';
 
 export { utcToLocal } from '../public/model.js';
 
@@ -80,10 +80,16 @@ export function computeReminders(all, from, to) {
 
   // Tasks and things with a date.
   for (const e of all.entries) {
-    if (e.type === 'event' || e.type === 'log' || !e.date || isDone(e, forms)) continue;
+    if (e.type === 'event' || e.type === 'log' || !e.date || e.rrule || isDone(e, forms)) continue;
     const d = e.data || {}, f = forms[formKey(e)] || {};
     const timed = isTimed(e.date);
     if (cx.L.out(e.id, 'before').length) continue; // covered by the target's prep reminder
+    if (repeatsAfter(e)) {
+      // Repeats after done: remind on the due day, and again each day after until it's done.
+      const at = isTimed(e.date) ? e.date.slice(11, 16) : '09:00';
+      for (let day = from.slice(0, 10); day <= to.slice(0, 10); day = addDay(day, 1)) if (day >= e.date.slice(0, 10)) add(`${day}T${at}`, cx.label(e), day === e.date.slice(0, 10) ? 'Today' : `Due since ${e.date.slice(5, 10).replace('-', '/')}`, `r-${e.id}-${day}`);
+      continue;
+    }
     if (formKey(e) === 'friend') {
       const ago = d.last ? Math.round((Date.parse(e.date.slice(0, 10)) - Date.parse(d.last)) / 864e5) : null;
       const title = `${d.action || 'Check in with'} ${e.title}`;

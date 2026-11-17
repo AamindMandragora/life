@@ -1,5 +1,5 @@
 // D1 data access for Life v2. Every function takes the user id; nothing crosses users.
-import { FORMS, TYPES, normTag, utcToLocal, isDone } from '../public/model.js';
+import { FORMS, TYPES, normTag, utcToLocal, isDone, formKey, doneStatus, repeatsAfter, nextAfterDone, matchQuery } from '../public/model.js';
 
 export const now = () => new Date().toISOString();
 const J = (s, d = {}) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -76,8 +76,30 @@ export async function listEntries(env, uid, f = {}, forms = FORMS) {
   if (f.open === true || f.open === '1' || f.open === 'true') {
     out = out.filter((e) => !isDone(e, forms));
   }
+  // Saved views: ?view=<tag path whose config has a query>, or an ad-hoc ?query=...
+  let query = f.query;
+  if (f.view) {
+    const r = await env.DB.prepare('SELECT config FROM tags WHERE user_id=? AND path=?').bind(uid, normTag(f.view)).first();
+    query = J(r?.config).query;
+    if (!query) throw httpError(404, `No saved view called ${f.view}`);
+  }
+  if (query) { const today = (await localNow(env, uid)).slice(0, 10); out = out.filter((e) => matchQuery(query, e, { today, forms })); }
   if (f.limit) out = out.slice(0, Number(f.limit));
   return out;
+}
+
+// Mark done (or undo). Recurring: one occurrence. Repeat-after-done tasks: move the due date forward and log it.
+export async function completeEntry(env, uid, id, { on, undo } = {}, forms = FORMS) {
+  const e = await getEntry(env, uid, id);
+  if (e.rrule) {
+    if (!on) throw httpError(400, 'Recurring: pass on=YYYY-MM-DD for the occurrence');
+    return updateEntry(env, uid, e.id, { occ: { [on]: { done: undo ? null : true } } }, forms);
+  }
+  if (repeatsAfter(e) && !undo) {
+    const day = (await localNow(env, uid)).slice(0, 10);
+    return updateEntry(env, uid, e.id, { date: nextAfterDone(e, day), data: { last: day, log: [...(e.data.log || []), { d: day }].slice(-120) } }, forms);
+  }
+  return updateEntry(env, uid, e.id, { status: undo ? forms[formKey(e)]?.statuses?.[0] ?? null : doneStatus(formKey(e), forms) }, forms);
 }
 
 export async function getEntry(env, uid, id) {
@@ -119,7 +141,7 @@ export function prepareEntry(env, uid, it, forms = FORMS) {
     status: it.status !== undefined ? it.status : f?.statuses?.[0] ?? null,
     date: it.date || null,
     minutes: it.minutes != null && it.minutes !== '' ? Math.round(Number(it.minutes)) : null,
-    rrule: type === 'event' && it.rrule ? String(it.rrule).replace(/^RRULE:/i, '') : null,
+    rrule: (type === 'event' || type === 'task') && it.rrule ? String(it.rrule).replace(/^RRULE:/i, '') : null,
     notes: it.notes ?? it.data?.notes ?? null,
     data: cleanData({ ...(it.data || {}), notes: undefined }),
     tags: cleanTags(it.tags !== undefined ? it.tags : f?.tags || []),
@@ -166,7 +188,7 @@ export async function updateEntry(env, uid, id, patch, forms = FORMS) {
   if (n.date && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(n.date)) throw httpError(400, 'date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM');
   if (n.form && !forms[n.form]) throw httpError(400, `Unknown form "${n.form}"`);
   if (n.form && forms[n.form].type !== n.type) n.type = forms[n.form].type;
-  if (n.type !== 'event') n.rrule = null;
+  if (n.type !== 'event' && n.type !== 'task') n.rrule = null;
   if (patch.status !== undefined && patch.status !== c.status && patch.status) {
     const day = (await localNow(env, uid)).slice(0, 10);
     n.data[`${patch.status}_on`] ??= day;

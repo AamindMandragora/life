@@ -55,15 +55,21 @@ export function parseQuick(raw, ctx = {}) {
   else if ((m = s.match(/\s(?:at\s+)?noon(?=\s)/i))) { time = '12:00'; cut(m[0]); }
   else if ((m = s.match(/\s(?:at\s+)?midnight(?=\s)/i))) { time = '23:59'; cut(m[0]); }
 
-  // recurrence: "every day", "daily", "weekly", "every tue thu", "every other wed"
-  if ((m = s.match(new RegExp(`\\s(?:every|each)\\s+(other\\s+)?((?:${DAYRE}(?:\\s*(?:,|and|&)?\\s*)?)+)(?=\\s)`, 'i')))) {
+  // repeat after done: "every 2 days after done", "again 3 days after done", "every other day after done"
+  let repeatAfter = null;
+  if ((m = s.match(/\s(?:again\s+|every\s+)?(\d+|other)\s+days?\s+after\s+(?:done|finishing|completion)(?=\s)/i))) { repeatAfter = m[1] === 'other' ? 2 : Number(m[1]); cut(m[0]); }
+  else if ((m = s.match(/\s(?:every\s+other\s+day|every\s+(\d+)\s+days)(?=\s)/i))) { s = s.replace(m[0], ` @@every${m[1] || 2}@@ `); }
+  // recurrence: "every day", "daily", "weekly", "every tue thu", "every other wed", "every 3 days"
+  if ((m = s.match(/\s@@every(\d+)@@(?=\s)/))) { rrule = `FREQ=DAILY;INTERVAL=${m[1]}`; cut(m[0]); }
+  else if ((m = s.match(new RegExp(`\\s(?:every|each)\\s+(other\\s+)?((?:${DAYRE}(?:\\s*(?:,|and|&)?\\s*)?)+)(?=\\s)`, 'i')))) {
     const days = [...m[2].matchAll(new RegExp(DAYRE, 'gi'))].map((x) => DOW[WD.indexOf(x[1].slice(0, 3).toLowerCase())]);
     rrule = `FREQ=WEEKLY;${m[1] ? 'INTERVAL=2;' : ''}BYDAY=${[...new Set(days)].join(',')}`;
     cut(m[0]);
     let n = 0;
     while (n < 7 && !days.includes(dowOf(addDay(today, n)))) n++;
     date = addDay(today, n);
-  } else if ((m = s.match(/\s(?:every\s*day|daily)(?=\s)/i))) { rrule = 'FREQ=DAILY'; date = today; cut(m[0]); }
+  } else if (rrule) { /* every N days */ }
+  else if ((m = s.match(/\s(?:every\s*day|daily)(?=\s)/i))) { rrule = 'FREQ=DAILY'; date = today; cut(m[0]); }
   else if ((m = s.match(/\s(?:every\s+week|weekly)(?=\s)/i))) { rrule = 'FREQ=WEEKLY'; cut(m[0]); }
   else if ((m = s.match(/\s(?:every\s+month|monthly)(?=\s)/i))) { rrule = 'FREQ=MONTHLY'; cut(m[0]); }
 
@@ -90,7 +96,7 @@ export function parseQuick(raw, ctx = {}) {
     if (date < today) date = `${y + 1}${date.slice(4)}`;
     cut(m[0]);
   }
-  if (rrule && !date) date = today;
+  if ((rrule || repeatAfter) && !date) date = today;
   if (time && !date) date = time > nowT ? today : addDay(today, 1);
 
   let title = s.replace(/\s+/g, ' ').trim();
@@ -114,7 +120,7 @@ export function parseQuick(raw, ctx = {}) {
     const who = (ctx.people || []).find((p) => p.title.toLowerCase() === title.toLowerCase().replace(/\s*[-—,;:].*$/, ''));
     if (date) { type = 'event'; form = 'chat'; if (who) parent = { id: who.id, type: 'about' }; }
     else { type = 'thing'; form = 'person'; status = 'to-reach'; }
-  } else if ((m = title.match(/^(apply|applied)\s+(?:to|for|at)\s+(.+)/i))) { form = 'application'; title = m[2]; status = /ed$/i.test(m[1]) ? 'applied' : 'wishlist'; }
+  } else if ((m = title.match(/^(apply|applied)\s+(?:to|for|at)\s+(?!(?:jobs|internships?|roles|positions)\b)(.+)/i))) { form = 'application'; title = m[2]; status = /ed$/i.test(m[1]) ? 'applied' : 'wishlist'; }
   else if (courseHit && rrule) {
     type = 'event'; form = 'class'; parent = { id: courseHit.c.id, type: 'part-of' };
     tags.push(...(courseHit.c.tags || ['school']));
@@ -126,7 +132,7 @@ export function parseQuick(raw, ctx = {}) {
       title = title.replace(courseHit.re, ' ').replace(/\s+/g, ' ').trim() || title;
     }
     title = title.replace(/\bdue\b/ig, '').replace(/\s+/g, ' ').trim();
-  } else if (rrule || endTime || /\b(party|dinner|lunch|brunch|birthday|bday|hangout|meetup|concert|game|wedding|trip|flight|visit|movie|date|potluck|class|lecture|meeting|appointment|dentist|doctor)\b/i.test(title)) { type = 'event'; }
+  } else if (endTime || /\b(gym|workout|lift|run|practice|rehearsal|office hours|party|dinner|lunch|brunch|birthday|bday|hangout|meetup|concert|game|wedding|trip|flight|visit|movie|date|potluck|class|lecture|meeting|appointment|dentist|doctor)\b/i.test(title)) { type = 'event'; }
   else if (!date && (m = title.match(/^(buy|get|grab|pick up)\s+(.+)/i)) && !/\b(for|gift|present)\b/i.test(title)) { form = 'shop'; title = m[2]; data.priority = 'now'; }
   else if (projHit) { parent = { id: projHit.id, type: 'part-of' }; tags.push('projects'); }
 
@@ -149,8 +155,10 @@ export function parseQuick(raw, ctx = {}) {
   title = title.replace(/\b(hw|mp|oa|cs|ece|math|stat)\b/gi, (w) => w.toUpperCase());
   let minutes = null;
   if (time && endTime) { const [a, b] = [time, endTime].map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))); minutes = b > a ? b - a : null; }
-  if (rrule && !time && type === 'event') time = '09:00';
-  return { type: fdef?.type || type, form, title: cap(title || raw.trim()), date: date ? date + (time ? 'T' + time : '') : null, status, tags: [...new Set(tags)], data, prep, parent, rrule: type === 'event' || fdef?.type === 'event' ? rrule : null, minutes };
+  const finalType = fdef?.type || type;
+  if (rrule && !time && finalType === 'event') time = '09:00';
+  if (repeatAfter && finalType === 'task') data.repeat = { after: repeatAfter };
+  return { type: finalType, form, title: cap(title || raw.trim()), date: date ? date + (time ? 'T' + time : '') : null, status, tags: [...new Set(tags)], data, prep, parent, rrule: finalType === 'event' || finalType === 'task' ? rrule : null, minutes };
 }
 
 function resolveTag(t, known) {

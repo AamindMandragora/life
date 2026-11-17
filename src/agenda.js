@@ -25,11 +25,11 @@ export function dayAgenda(all, day, nowLocal) {
   const { forms } = cx;
   const today = nowLocal.slice(0, 10);
   const events = occurrences(all.entries, day, day, forms).map((o) => ({
-    id: o.e.id, occurrence: o.recurring ? o.key : undefined, form: o.e.form, title: cx.label(o.e), start: o.start, end: o.end, location: o.location || undefined,
+    id: o.e.id, occurrence: o.recurring ? o.key : undefined, type: o.e.type, form: o.e.form, title: cx.label(o.e), start: o.start, end: o.end, actual_min: o.e.data?.actual ?? undefined, location: o.location || undefined,
     done: o.done || (!o.recurring && isDone(o.e, forms)), tags: o.e.tags, recurring: o.recurring || undefined,
     before: cx.prepOpen(o.e.id).map((t) => t.title), notes: o.e.notes || undefined,
   })).map((x) => (x.before.length ? x : { ...x, before: undefined }));
-  const dated = all.entries.filter((e) => e.type !== 'event' && e.type !== 'log' && e.date && !['friend', 'shop', 'place', 'plan'].includes(formKey(e)));
+  const dated = all.entries.filter((e) => e.type !== 'event' && e.type !== 'log' && e.date && !e.rrule && !['friend', 'shop', 'place', 'plan'].includes(formKey(e)));
   const due = dated.filter((e) => e.date.slice(0, 10) === day).sort((a, b) => a.date.localeCompare(b.date)).map((e) => ({ ...slim(e), done: isDone(e, forms), before_for: cx.L.out(e.id, 'before').map((l) => cx.byId.get(l.to_id)?.title).filter(Boolean)[0] }));
   const overdue = day === today ? dated.filter((e) => e.date.slice(0, 10) < day && !isDone(e, forms) && !['pantry', 'goal'].includes(formKey(e))).map(slim) : [];
   const friends = all.entries.filter((e) => e.form === 'friend' && e.date && e.date.slice(0, 10) <= day).map((f) => ({ id: f.id, title: `${f.data.action || 'Check in with'} ${f.title}`, at: f.data.time || null, every: f.data.every }));
