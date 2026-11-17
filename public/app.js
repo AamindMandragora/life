@@ -430,7 +430,8 @@ function row(it, { showKind = false, extra = '' } = {}) {
     rel[0] && `<span class="chip ${rel[0].date && rel[0].date.slice(0, 10) <= today() ? 'soon' : ''}">${esc(rel[0].title.endsWith(' ' + it.title) ? rel[0].title.slice(0, -it.title.length - 1) : rel[0].title)}${rel[0].date ? ' ' + esc(fmtDate(rel[0].date)) : ''}</span>`,
     extra,
   ].filter(Boolean).join(' ');
-  const sub = [showKind ? `<span class="kind">${esc(f.label)}</span>` : '', dateChip(it), subline(it), prog].filter(Boolean).join(' ');
+  const kindText = showKind && it.form && S.forms[it.form] ? `<span class="kind">${esc(f.label)}</span>` : '';
+  const sub = [dateChip(it), [kindText, subline(it)].filter(Boolean).join(' · '), prog].filter(Boolean).join(' ');
   const fbtn = fk(it) === 'friend' ? `<button class="btn sm ghost" data-act="checkin" data-type="text">Checked in</button>` : '';
   const page = it.type === 'thing' && ['project', 'course', 'person', 'startup', 'thing'].includes(fk(it));
   const drag = it.date && !it.rrule && it.type !== 'log' ? `data-drag="item:${it.id}"` : '';
@@ -438,7 +439,7 @@ function row(it, { showKind = false, extra = '' } = {}) {
 }
 function occListRow(o) {
   const e = o.e;
-  return `<div class="row ${o.done ? 'done' : ''}" data-id="${e.id}" data-occ="${o.key}" data-drag="occ:${e.id}:${o.key}">${checkBtn(o.done, 'occToggle')}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind">${esc(F(e).label)}</span> ${esc(repeatText(e))}</div>${noteLine(e)}</div></div>`;
+  return `<div class="row ${o.done ? 'done' : ''}" data-id="${e.id}" data-occ="${o.key}" data-drag="occ:${e.id}:${o.key}">${checkBtn(o.done, 'occToggle')}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${e.form && S.forms[e.form] ? `<span class="kind">${esc(F(e).label)}</span> ` : ''}${esc(repeatText(e))}</div>${noteLine(e)}</div></div>`;
 }
 const section = (title, body, extra = '') => (body ? `<section><h2>${title}${extra}</h2>${body}</section>` : '');
 const list = (items, o) => (items.length ? `<div class="list">${items.map((i) => row(i, o)).join('')}</div>` : '');
@@ -519,34 +520,78 @@ function dayEntries(ymd) {
 
 const clock = (l) => { const h = Number(l.slice(11, 13)), m = l.slice(14, 16); return `${h % 12 || 12}${m !== '00' ? ':' + m : ''}`; };
 const ampm = (l) => (Number(l.slice(11, 13)) >= 12 ? 'pm' : 'am');
+// "3:30–5pm": the first am/pm is dropped when both ends share it.
+const timeRange = (a, b) => `${clock(a)}${ampm(a) === ampm(b) ? '' : ampm(a)}–${clock(b)}${ampm(b)}`;
 const entryAttrs = (e) => (e.type === 'ext' ? `data-ev="${S.events.indexOf(e.e)}" data-act="extEvent"` : e.gym ? `data-act="go" data-href="#/gym"` : `data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''} data-act="edit"`);
 
+// A short name for a location: the place's name, never the street address. "Campus Instructional Facility (CIF), 1405 W ..." -> "CIF".
+// Abbreviations come from the user's own vocabulary: place names and the short codes already typed into locations ("0027 CIF").
+let abbrCache = null;
+function knownAbbrs() {
+  if (abbrCache && abbrCache.n === S.items.length && abbrCache.m === S.events.length) return abbrCache.set;
+  const set = new Set();
+  const add = (s) => { for (const m of String(s || '').matchAll(/\b[A-Z]{2,6}\b/g)) set.add(m[0]); };
+  for (const p of places()) add(p.title);
+  for (const i of S.items) if (i.type === 'event' && i.data?.location && i.data.location.length <= 24) add(i.data.location);
+  for (const e of S.events) for (const m of String(e.location || '').matchAll(/\(([A-Z]{2,6})\)/g)) set.add(m[1]);
+  abbrCache = { n: S.items.length, m: S.events.length, set };
+  return set;
+}
+function shortPlace(loc) {
+  const s = String(loc || '').trim();
+  if (!s) return '';
+  const exact = placeOf(s);
+  if (exact) return exact.title;
+  const first = s.split(',')[0].trim();
+  const room = (first.replace(/\(.*?\)/g, '').match(/\b\d{3,4}[A-Za-z]?\b/) || [])[0] || '';
+  const withRoom = (n) => (room && !n.includes(room) ? `${n} ${room}` : n);
+  const low = s.toLowerCase();
+  const p = places().find((x) => {
+    const t = x.title.trim().toLowerCase(), a = String(x.data?.address || '').split(',')[0].trim().toLowerCase();
+    return (t.length >= 3 && (` ${low} `).replace(/[^a-z0-9]+/g, ' ').includes(` ${t} `)) || (a.length > 5 && low.includes(a));
+  });
+  if (p) return withRoom(p.title);
+  const paren = first.match(/\(([A-Z]{2,6})\)/);
+  if (paren) return withRoom(paren[1]);
+  const words = first.replace(/\(.*?\)/g, '').split(/[^A-Za-z]+/).filter((w) => /^[A-Z]/.test(w));
+  const ini = words.map((w) => w[0]).join('');
+  if (words.length >= 2 && knownAbbrs().has(ini)) return withRoom(ini);
+  return first;
+}
+
+// One card shape for everything on the timeline: an area-colored bar, the title, then time and a short place.
+// Done is muted, struck text. Controls (Start, the done ring) sit quietly on the right.
 function streamRow0(e, dur = '') {
   const lb = e.loc && !e.done ? leaveBy(e.start, e.loc) : null;
   const closed = e.loc && openAt(e.loc, e.start) === false;
-  const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : `${fmtTime(e.start.slice(11, 16))}–${fmtTime(e.end.slice(11, 16))}`;
-  const meta = [when, e.loc && esc(e.loc), closed ? '<span class="chip late">closed then</span>' : lb && `leave ${fmtTime(lb.slice(11, 16))}`].filter(Boolean).join(' · ');
+  const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : timeRange(e.start, e.end);
+  const place = shortPlace(e.loc);
   const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
-  if (e.type === 'ext') return `<div class="row ev" data-ev="${S.events.indexOf(e.e)}"><span class="dot" style="background:${color}"></span><div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div><div class="s">${meta}${e.e.cal ? ' · ' + esc(e.e.cal) : ''}</div></div></div>`;
-  if (e.gym) return `<div class="row ev ${e.done ? 'done' : ''}" data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}"><span class="dot" style="background:${color}"></span><div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div>${dur}</div></div>`;
+  const bar = `style="--c:${color}"`;
+  const metaOf = (extra = '') => `<div class="s"><span class="when">${when}</span>${place ? `<span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? '<span class="chip late">closed then</span>' : lb ? `<span class="leave">leave ${fmtTime(lb.slice(11, 16))}</span>` : ''}${extra}</div>`;
+  if (e.parts) {
+    const k = esc(`${e.start}|${e.title}`);
+    const open = S.mgOpen?.has(`${e.start}|${e.title}`);
+    const parts = open ? `<div class="mg-parts">${e.parts.map((p) => `<button type="button" class="mg-p" ${entryAttrs(p)}>${timeRange(p.start, p.end)}</button>`).join('')}</div>` : '';
+    return `<div class="row ev tc mg ${e.done ? 'done' : ''}" ${bar}><div class="main" data-act="mergeToggle" data-k="${k}" aria-expanded="${!!open}"><div class="t">${esc(e.title)}</div>${metaOf()}${parts}</div><button type="button" class="mg-n" data-act="mergeToggle" data-k="${k}" aria-label="${e.parts.length} back to back">×${e.parts.length}</button></div>`;
+  }
+  if (e.type === 'ext') return `<div class="row ev tc" ${bar} data-ev="${S.events.indexOf(e.e)}"><div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div>${metaOf()}</div></div>`;
+  if (e.gym) return `<div class="row ev tc ${e.done ? 'done' : ''}" ${bar} data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}"><div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div>${metaOf()}${dur}</div></div>`;
   const it = e.it, f = F(it);
-  if (fk(it) === 'friend') return `<div class="row" data-id="${it.id}" data-drag="item:${it.id}"><span class="dot" style="background:${color}"></span><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div></div><button class="btn sm ghost" data-act="checkin" data-type="call">Done</button></div>`;
+  if (fk(it) === 'friend') return `<div class="row tc" ${bar} data-id="${it.id}" data-drag="item:${it.id}"><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf()}</div><button class="tbtn" data-act="checkin" data-type="call">Done</button></div>`;
   const occ = e.o?.recurring ? ` data-occ="${e.o.key}"` : '';
   const drag = e.o?.recurring ? `occ:${it.id}:${e.o.key}` : `item:${it.id}`;
   const canCheck = f.check || e.o?.recurring;
-  const chk = canCheck ? checkBtn(e.done, e.o?.recurring ? 'occToggle' : 'toggle') : `<span class="dot" style="background:${color}"></span>`;
-  const extra = '';
-  const kind = fk(it) === 'session' ? 'Session' : f.label;
+  const chk = canCheck ? checkBtn(e.done, e.o?.recurring ? 'occToggle' : 'toggle') : '';
   const note = e.o?.notes ? `<div class="note">${esc(e.o.notes.split('\n')[0])}</div>` : noteLine(it);
-  let timer = '';
+  let timer = '', act = '';
   if (fk(it) === 'session') {
     const run = it.data.started ? Math.max(0, Math.round((new Date() - new Date(it.data.started)) / 60000)) : null;
-    const act = it.data.actual != null ? ` · <span class="chip">${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}</span>` : '';
-    if (run != null) timer = `<span class="chip live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="btn sm" data-act="sessTimer">Stop</button>`;
-    else if (!e.done) timer = `<button class="btn sm ghost" data-act="sessTimer">Start</button>`;
-    return `<div class="row ${e.done ? 'done' : ''}" data-id="${it.id}"${occ} data-drag="${drag}">${chk}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind" style="--kc:${color}">${esc(kind)}</span> ${meta}${act}</div>${dur}${note}</div>${timer}</div>`;
+    if (it.data.actual != null) act = `<span class="chip">${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}</span>`;
+    if (run != null) timer = `<span class="chip live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="tbtn stop" data-act="sessTimer">Stop</button>`;
+    else if (!e.done) timer = `<button class="tbtn" data-act="sessTimer">Start</button>`;
   }
-  return `<div class="row ${e.done ? 'done' : ''}" data-id="${it.id}"${occ} data-drag="${drag}">${chk}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind" style="--kc:${color}">${esc(kind)}</span> ${meta}${extra}</div>${dur}${note}</div></div>`;
+  return `<div class="row tc ${e.done ? 'done' : ''}" ${bar} data-id="${it.id}"${occ} data-drag="${drag}"><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf(act)}${dur}${note}</div>${timer}${chk}</div>`;
 }
 // Tasks hanging on an event card: before tasks above it, during inside, after below.
 function hangsOf(it, o) {
@@ -561,7 +606,7 @@ function hangsOf(it, o) {
 }
 const hangChip = (t) => `<button type="button" class="hang ${done(t) ? 'done' : ''}" data-act="hang" data-tid="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`;
 function streamRow(e) {
-  if (e.type === 'ext') return streamRow0(e);
+  if (e.type === 'ext' || e.parts) return streamRow0(e);
   const h = hangsOf(e.it, e.o);
   const strip = (xs, cls) => (xs.length ? `<div class="hangs ${cls}">${xs.slice(0, 4).map(hangChip).join('')}${xs.length > 4 ? `<button type="button" class="hang more" data-act="edit">+${xs.length - 4}</button>` : ''}</div>` : '');
   const dur = h.during.length ? `<div class="hangs hd">${h.during.map(hangChip).join('')}</div>` : '';
@@ -569,13 +614,33 @@ function streamRow(e) {
   if (!h.before.length && !h.after.length) return html;
   return `<div class="evw" data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''}>${strip(h.before, 'hb')}${html}${strip(h.after, 'ha')}</div>`;
 }
+// Back-to-back copies of one thing (same title and place, each starting when the last ends) read as one block.
+function mergeRuns(sorted) {
+  const plain = (e) => !e.deadline && !e.gym && (e.type === 'ext' || (fk(e.it) !== 'session' && !Object.values(hangsOf(e.it, e.o)).flat().length && !e.o?.notes && !notesOf(e.it)));
+  const out = [];
+  const left = [...sorted];
+  while (left.length) {
+    const first = left.shift();
+    const run = [first];
+    if (plain(first)) {
+      for (let i = 0; i < left.length;) {
+        const x = left[i], last = run.at(-1);
+        if (x.start > last.end) break;
+        if (x.start === last.end && plain(x) && x.type === first.type && x.title === first.title && (x.loc || '') === (first.loc || '') && x.area === first.area && (x.color || '') === (first.color || '') && !!x.done === !!first.done) { run.push(x); left.splice(i, 1); }
+        else i++;
+      }
+    }
+    out.push(run.length > 1 ? { ...first, end: run.at(-1).end, parts: run } : first);
+  }
+  return out.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+}
 function stream(timed) {
   if (!timed.length) return '';
-  const sorted = [...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  const sorted = mergeRuns([...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end)));
   const now = localIso(new Date());
   const showNow = sorted[0].start.slice(0, 10) === today();
   const endOf = (e) => (e.deadline || e.end < e.start ? e.start : e.end);
-  // Group things that overlap (or start at the same minute) into one cluster.
+  // Group things that overlap (or start at the same minute): they stay separate cards, joined by one bracket.
   const groups = [];
   for (const e of sorted) {
     const g = groups.at(-1);
@@ -585,30 +650,20 @@ function stream(timed) {
   let placed = !showNow;
   const nowRow = () => { placed = true; return `<div class="tl-now"><span>${fmtTime(now.slice(11, 16))}</span></div>`; };
   const inside = (e) => showNow && !e.deadline && e.start <= now && now < e.end;
-  const badge = () => `<span class="now-badge">${fmtTime(now.slice(11, 16))}</span>`;
-  const single = (e) => {
+  const card = (e) => {
     if (!inside(e)) return streamRow(e);
+    const first = !placed;
     placed = true;
     const span = new Date(e.end) - new Date(e.start);
     const pct = Math.max(4, Math.min(96, ((new Date(now) - new Date(e.start)) / span) * 100));
-    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}<i class="now-tick"></i>${badge()}</div>`;
+    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}${first ? `<i class="now-tick"></i><span class="now-badge">${fmtTime(now.slice(11, 16))}</span>` : ''}</div>`;
   };
-  const mins = (l) => new Date(l).getTime() / 60000;
-  const cluster = (g) => {
-    const t0 = mins(g.start), span = Math.max(1, mins(g.end) - t0);
-    const pct = (l) => Math.max(0, Math.min(100, ((mins(l) - t0) / span) * 100));
-    const nowIn = showNow && g.start <= now && now < g.end;
-    if (nowIn) placed = true;
-    const same = g.items.every((e) => e.start === g.start);
-    const head = `<div class="cl-h"><b>${fmtTime(g.start.slice(11, 16))}–${fmtTime(g.end.slice(11, 16))}</b><span>${g.items.length} ${same ? 'at once' : 'overlapping'}</span>${nowIn ? badge() : ''}</div>`;
-    const rows = g.items.map((e) => {
-      const l = pct(e.start), w = Math.max(e.deadline ? 0 : 2, pct(endOf(e)) - l);
-      const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
-      return `<div class="cl-i ${inside(e) ? 'live' : ''} ${e.done ? 'done' : ''}">${streamRow(e)}<div class="trk" aria-hidden="true"><span class="${e.deadline ? 'pt' : ''}" style="left:${l.toFixed(1)}%;width:${w.toFixed(1)}%;--bc:${color}"></span>${nowIn ? `<i style="left:${pct(now).toFixed(1)}%"></i>` : ''}</div></div>`;
-    }).join('');
-    return `<div class="cluster ${nowIn ? 'live' : ''}">${head}${rows}</div>`;
-  };
-  return `<div class="tl">${groups.map((g) => `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed ? nowRow() : ''}</div>`;
+  const tlRow = (e, same = false) => `<div class="tl-row"><div class="tl-t${same ? ' same' : ''}">${clock(e.start)}<small>${ampm(e.start)}</small></div><div class="tl-c">${card(e)}</div></div>`;
+  return `<div class="tl">${groups.map((g) => {
+    const lead = !placed && g.start > now ? nowRow() : '';
+    if (g.items.length === 1) return lead + tlRow(g.items[0]);
+    return `${lead}<div class="ovl" aria-label="${g.items.length} overlapping">${g.items.map((e, i) => tlRow(e, i > 0 && e.start === g.items[i - 1].start)).join('')}</div>`;
+  }).join('')}${!placed ? nowRow() : ''}</div>`;
 }
 
 // One week navigator for every area. It moves S.day, which every dated view reads.
@@ -652,13 +707,13 @@ function weekBar() {
   }).join('')}<button class="wk-nav" data-act="wknav" data-n="7" aria-label="Next week">›</button></div>`;
 }
 // Coming up after the day on screen, with prep still open: one card per event or occurrence (that day's cards carry their own tabs).
-function prepCard(fromDay) {
+function prepCard(fromDay, skip = new Set()) {
   const lim = addDays(fromDay, 3);
   const cards = [];
   for (const o of occurrences(S.items.filter((i) => i.type === 'event'), addDays(fromDay, 1), lim, S.forms)) {
     if (o.done || (!o.recurring && done(o.e))) continue;
     const ts = prepTasks(o.e.id, o.recurring ? o.key : null);
-    if (ts.some((x) => !done(x))) cards.push({ e: o.e, key: o.recurring ? o.key : null, start: o.start, ts });
+    if (ts.some((x) => !done(x) && !skip.has(x.id))) cards.push({ e: o.e, key: o.recurring ? o.key : null, start: o.start, ts });
   }
   for (const i of S.items) if (i.type === 'thing' && i.date && !done(i) && i.date.slice(0, 10) > fromDay && i.date.slice(0, 10) <= lim && prepTasks(i.id).some((x) => !done(x))) cards.push({ e: i, key: null, start: i.date, ts: prepTasks(i.id) });
   return cards.sort((a, b) => a.start.localeCompare(b.start)).map((c) => `<div class="prep">
@@ -667,6 +722,23 @@ function prepCard(fromDay) {
     </div>`).join('');
 }
 
+const XL = '(min-width: 1600px)';
+// Desktop hero: what is happening now and what comes next. Nothing else competes with it.
+function nowNext() {
+  const now = localIso(new Date()), t = today();
+  const run = (d) => mergeRuns(dayEntries(d).timed.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))).filter((e) => !e.done && !e.deadline);
+  const todays = run(t);
+  const cur = todays.filter((e) => e.start <= now && now < e.end);
+  const next = todays.find((e) => e.start > now) || run(addDays(t, 1))[0];
+  if (!cur.length && !next) return '';
+  const attrs = (e) => entryAttrs(e.parts ? e.parts.find((p) => p.start <= now && now < p.end) || e.parts[0] : e);
+  const where = (e) => { const lb = e.loc ? leaveBy(e.start, e.loc) : null; return [shortPlace(e.loc), lb && e.start > now && `leave ${fmtTime(lb.slice(11, 16))}`].filter(Boolean).map(esc); };
+  const col = (e) => (e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area));
+  const c = cur[0];
+  const nowB = c ? `<div class="nn-b now" ${attrs(c)} style="--c:${col(c)}"><span class="nn-k">Now<em>until ${fmtTime(c.end.slice(11, 16))}${cur.length > 1 ? ` · ${cur.length - 1} more` : ''}</em></span><span class="nn-t">${esc(c.title)}</span><span class="nn-s">${where(c).join(' · ')}</span></div>` : '';
+  const nextB = next ? `<div class="nn-b" ${attrs(next)} style="--c:${col(next)}"><span class="nn-k">Next<em>${esc(relTime(next.start))}</em></span><span class="nn-t">${esc(next.title)}</span><span class="nn-s">${[next.start.slice(0, 10) !== t ? 'Tomorrow ' + timeRange(next.start, next.end) : timeRange(next.start, next.end), ...where(next)].join(' · ')}</span></div>` : '';
+  return `<div class="nn">${nowB}${nextB}</div>`;
+}
 function viewHome() {
   const d = S.day;
   ensureEvents(addDays(weekStart(d), -1), addDays(weekStart(d), 15));
@@ -676,7 +748,7 @@ function viewHome() {
   const errs = S.eventErrors.map((e) => `<p class="warn small">${esc(e)}</p>`).join('');
   if (cur === 'overview') return `${weekBar()}${viewSeg}${overview(d)}${errs}`;
 
-  const cat = S.cat || 'all';
+  const cat = wide ? 'all' : S.cat || 'all';
   const { timed, anytime, allday } = dayEntries(d);
   const keep = (a) => cat === 'all' || a === cat;
   const tm = timed.filter((e) => keep(e.area));
@@ -689,16 +761,23 @@ function viewHome() {
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
   const pills = cat === 'all' && allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
   const sectionLink = cat !== 'all' ? `<a class="open-sec" href="#/${areaHref(cat)}">Open ${esc(areaLabel(cat))} ›</a>` : '';
-  const prep = cat === 'all' ? prepCard(d) : '';
+  const listed = new Set(an.map((x) => x.it.id)); // prep tasks already in today's Due list are not carded again
+  const prep = cat === 'all' ? prepCard(d, listed) : '';
   const body = stream(tm);
-  const dayHtml = `${cats}${pills}${wide ? '' : prep}
-    ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}
-    ${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
+  const dayTop = `${cats}${pills}${wide ? '' : prep}
+    ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}`;
+  const taskHtml = `${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
     ${section('Due', anRows(an.filter((x) => x.it.type === 'task')), ` <a class="h-link" href="#/tasks">All tasks ›</a>`)}
     ${section('Anytime', anRows(an.filter((x) => x.it.type !== 'task')))}
-    ${section('Someday', list(someday))}
-    ${sectionLink}${errs}`;
-  if (wide) return `${weekBar()}<div class="home-wide"><div class="hw-day">${dayHtml}</div><aside class="hw-side">${overview(d)}</aside></div>`;
+    ${section('Someday', list(someday))}`;
+  const dayHtml = `${dayTop}${taskHtml}${sectionLink}${errs}`;
+  // Desktop: one focus. Now and next, then the day; today's tasks beside it; areas are a quiet list.
+  if (wide) {
+    const main = `<div class="hw-day">${d === t ? nowNext() : ''}${pills}${body || `<p class="empty">Nothing ${d === t ? 'on the calendar today' : 'on this day'}</p>`}${errs}</div>`;
+    const tasks = taskHtml.trim() || `<section><h2>Due</h2>${empty('Nothing due.')}</section>`;
+    if (window.matchMedia(XL).matches) return `${weekBar()}<div class="home-wide cols3">${main}<div class="hw-tasks">${tasks}</div><aside class="hw-side">${overview(d, true, listed)}</aside></div>`;
+    return `${weekBar()}<div class="home-wide">${main}<aside class="hw-side"><div class="hw-tasks">${tasks}</div>${overview(d, true, listed)}</aside></div>`;
+  }
   return `${weekBar()}${viewSeg}${dayHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
@@ -724,18 +803,21 @@ function viewTasks() {
   const groups = [['<span class="late-t">Overdue</span>', (d) => d && d.slice(0, 10) < t], ['Today', (d) => d && d.slice(0, 10) === t], ['Tomorrow', (d) => d && d.slice(0, 10) === addDays(t, 1)],
     ['This week', (d) => d && d.slice(0, 10) <= wkEnd], ['Later', (d) => !!d], ['No date', () => true]];
   const used = new Set();
-  const out = groups.map(([h, test]) => {
+  const parts = groups.map(([h, test]) => {
     const g = rows.filter((r) => !used.has(r) && test(r.d)).sort((a, b) => a.d.localeCompare(b.d));
     g.forEach((r) => used.add(r));
     return g.length ? section(h, `<div class="list">${g.map((r) => r.html).join('')}</div>`) : '';
-  }).join('');
+  });
+  // Wide windows: what is due now on the left, everything later on the right.
+  const soon = parts.slice(0, 3).join(''), later = parts.slice(3).join('');
+  const out = soon && later ? `<div class="tk"><div>${soon}</div><div>${later}</div></div>` : soon + later;
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
   return cats + (out || empty('Nothing to do.'));
 }
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
 const ring = (frac, label, color) => `<div class="ring" ${color ? `style="--rc:${color}"` : ''}><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="rt"/>${frac > 0 ? `<circle cx="18" cy="18" r="15" class="rv" stroke-dasharray="${(Math.min(1, frac) * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/>` : ''}</svg><b>${label}</b></div>`;
-function overview(d) {
+function overview(d, compact = false, skip = new Set()) {
   const t = today();
   const lifts = of('lift');
   const logged = lifts.some((l) => l.date === d);
@@ -774,6 +856,24 @@ function overview(d) {
     const up = occurrences(S.items.filter((x) => hasTag(x, a.key)), d, addDays(d, 7), S.forms).length;
     return `<a class="bx" href="#/${areaHref(a.key)}"><span class="bk"><i style="background:${colorOf(a.key)}"></i>${esc(a.label)}</span><span class="bv">${open} open</span><span class="bs">${up} event${up === 1 ? '' : 's'} this week</span></a>`;
   });
+  if (compact) {
+    const act = projs.filter((p) => p.status === 'active').length;
+    const checkins = of('friend').filter((f) => nextCheckin(f) && nextCheckin(f).slice(0, 10) <= d).length;
+    const stat = {
+      gym: `${logged ? 'Done' : g && ses ? esc(gym().short?.[ses] || sesName(ses)) : 'Rest'} · ${weekLifts}/${planned} this week`,
+      food: `${Math.abs(cal.target - cal.kcal)} kcal ${cal.kcal > cal.target ? 'over' : 'left'}`,
+      jobs: jobsUp[0] ? `${esc(jobsUp[0].title)} ${esc(fmtDate(jobsUp[0].date))}` : `${counts[0]} applied`,
+      school: `${due.length} due this week`,
+      projects: `${act} active`,
+      social: checkins ? `${checkins} to check in` : `${hangoutsSince(ws, addDays(ws, 6))} hangouts this week`,
+      goals: goals.length ? `${goals.length} active` : '',
+    };
+    const rows = areaList().filter((a) => a.key !== 'places').map((a) => {
+      const st = stat[a.key] ?? (a.query ? `${viewItems(a.key).filter((x) => !done(x)).length}` : `${S.items.filter((x) => hasTag(x, a.key) && x.type === 'task' && !done(x)).length} open`);
+      return `<a class="arow" href="#/${areaHref(a.key)}"><i style="background:${colorOf(a.key)}"></i><b>${esc(a.label)}</b><span>${st}</span></a>`;
+    }).join('');
+    return `<nav class="alist" aria-label="Areas">${rows}</nav>${prepCard(d, skip)}`;
+  }
   const order = areaList().map((a) => tiles[a.key]).filter(Boolean);
   return `${hero || heroAlt}
     ${goalStrip}
@@ -2273,6 +2373,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
     else if (act === 'setView') { S.view = el.dataset.v; try { localStorage.setItem('life-view', S.view); } catch {} render(); }
     else if (act === 'setCat') { S.cat = el.dataset.c; render(); }
+    else if (act === 'mergeToggle') { S.mgOpen ||= new Set(); const k = el.dataset.k; if (!S.mgOpen.delete(k)) S.mgOpen.add(k); render(); }
     else if (act === 'go') { e.preventDefault(); location.hash = el.dataset.href; }
     else if (act === 'month') { e.preventDefault(); S.calMonth = S.day.slice(0, 7); location.hash = S.tab === 'calendar' ? '#/' : '#/calendar'; }
     else if (act === 'pick') { const k = el.dataset.k; if (sheet.open) sheet.close(); openForm(k, k === 'class' && S.tab === 'e' ? { parent: S.entryId } : S.pickPreset?.date && !['thing', 'meal', 'course', 'project', 'place', 'goal', 'shop', 'friend', 'startup', 'person', 'pantry'].includes(k) ? { date: S.pickPreset.date } : {}); S.pickPreset = null; }
@@ -2549,8 +2650,9 @@ document.addEventListener('pointerdown', showTip);
 
 window.addEventListener('hashchange', render);
 setInterval(() => { if (S.tab === 'home' && S.day === today() && !sheet.open && document.activeElement?.id !== 'qin') render(); }, 60000);
-let wasWide = window.matchMedia('(min-width: 720px)').matches;
-window.addEventListener('resize', () => { const w = window.matchMedia('(min-width: 720px)').matches; if (w !== wasWide) { wasWide = w; render(); } });
+const widthClass = () => (window.matchMedia(XL).matches ? 2 : window.matchMedia('(min-width: 720px)').matches ? 1 : 0);
+let wasWide = widthClass();
+window.addEventListener('resize', () => { const w = widthClass(); if (w !== wasWide) { wasWide = w; render(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'qin') renderQuickPreview(); if (e.target.id === 'lq') { S.lk.q = e.target.value; lkRedraw(false); } });
 document.addEventListener('keydown', (e) => {
   if (e.target.id !== 'lq' || e.key !== 'Enter') return;
