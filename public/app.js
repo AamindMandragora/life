@@ -747,6 +747,31 @@ function nowNext() {
   }
   return `<div class="nn">${nowL}${nextL}</div>`;
 }
+// Everything on one page, unorganized, so the user can decide the layout.
+function viewAll() {
+  const keepSub = S.sub, keepTab = S.tab;
+  const part = (title, fn) => {
+    let html;
+    try { html = fn(); } catch (e) { html = `<p class="warn small">${esc(title)}: ${esc(e.message)}</p>`; }
+    return `<section class="all-part"><h2 class="all-h">${title}</h2>${html}</section>`;
+  };
+  const sub = (tab, key, fn) => () => { S.tab = tab; S.sub = key; try { return fn(); } finally { S.tab = keepTab; S.sub = keepSub; } };
+  const out = [
+    part('Day (timeline, due, anytime)', () => viewHome()),
+    part('Overview', () => overview(S.day)),
+    part('Tasks', () => viewTasks()),
+    part('Gym: today', sub('gym', 'today', viewGym)), part('Gym: weight', sub('gym', 'body', viewGym)), part('Gym: plan', sub('gym', 'plan', viewGym)), part('Gym: history', sub('gym', 'log', viewGym)),
+    part('Food: today / calories', sub('food', 'today', viewFood)), part('Food: can make', sub('food', 'cook', viewFood)), part('Food: on hand', sub('food', 'have', viewFood)), part('Food: shopping', sub('food', 'buy', viewFood)), part('Food: recipes', sub('food', 'meals', viewFood)),
+    part('Jobs: pipeline', sub('jobs', 'pipeline', viewJobs)), part('Jobs: OAs / interviews', sub('jobs', 'events', viewJobs)), part('Jobs: startups', sub('jobs', 'startups', viewJobs)), part('Jobs: people', sub('jobs', 'people', viewJobs)), part('Jobs: playbook', sub('jobs', 'playbook', viewJobs)),
+    part('School: due', sub('school', 'due', viewSchool)), part('School: classes', sub('school', 'classes', viewSchool)), part('School: week', sub('school', 'week', viewSchool)),
+    part('Projects', sub('projects', null, viewProjects)),
+    part('Social', sub('social', null, viewSocial)),
+    part('Goals', sub('goals', null, viewGoals)),
+    part('Places', sub('places', null, viewPlaces)),
+    part('Month', sub('calendar', null, viewCalendar)),
+  ];
+  return `<p class="small muted">Everything in one place. Tell Claude how to organize it.</p>${out.join('')}`;
+}
 function viewHome() {
   const d = S.day;
   ensureEvents(addDays(weekStart(d), -1), addDays(weekStart(d), 15));
@@ -2183,19 +2208,20 @@ async function showLogin() {
 }
 
 // ---------- render & routing ----------
-const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks };
+const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks, all: viewAll };
 function render() {
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
   if (tab === 't') { S.tagPath = parts.slice(1).join('/'); sub = null; }
   else if (tab === 'e') { S.entryId = parts[1]; sub = null; }
+  else if (tab === '' ) tab = 'all';
   else if (tab === 'today' || !VIEWS[tab]) tab = 'home';
   if (tab !== S.tab || (tab === 't' && S.lastTag !== S.tagPath)) { S.forceSession = null; S.filter = null; window.scrollTo(0, 0); }
   S.lastTag = S.tagPath;
   S.tab = tab;
   S.sub = sub || null;
   S.day ||= today();
-  const home = tab === 'home';
+  const home = tab === 'home' || tab === 'all';
   const area = tab === 't' ? tagTop(S.tagPath || '') : tab === 'e' ? areaOf(byId(S.entryId)) : tab;
   document.body.dataset.area = home ? 'home' : BUILTIN.has(area) ? area : 'custom';
   document.body.dataset.tab = tab;
@@ -2215,7 +2241,7 @@ function render() {
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
-  const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
+  const nav = ['home', 'calendar', 'places', 'e', 'tasks', 'all'].includes(tab) ? '' : weekNav();
   view.innerHTML = nav + (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]());
   fades(view);
 }

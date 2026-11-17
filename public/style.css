@@ -262,3 +262,9 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .toast-a { border: 0; color: inherit; text-decoration: underline; padding: 0; }
 .tip { position: absolute; z-index: 30; background: var(--ink); color: var(--bg); font-size: 12px; padding: 2px 6px; pointer-events: none; white-space: nowrap; }
 .login { max-width: 360px; margin: 48px auto; }
+
+/* all-info page */
+.all-part{border-top:3px solid currentColor;margin-top:28px;padding-top:6px}
+.all-h{font-size:13px;text-transform:uppercase;letter-spacing:.06em;opacity:.7;margin:0 0 8px}
+
+pre{white-space:pre-wrap;word-break:break-word}
