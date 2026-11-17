@@ -1525,6 +1525,7 @@ function linkBox() {
     <div class="lres" id="lres">${lkResultsHtml()}</div>`;
 }
 const lkRedraw = (rows = true) => {
+  if (rows && S.lk) S.lk.touched = true;
   if (rows && $('#lrows')) $('#lrows').innerHTML = lkRowsHtml();
   if ($('#lres')) $('#lres').innerHTML = lkResultsHtml();
   const n = $('#lcount');
@@ -1794,8 +1795,8 @@ const parseTags = (s) => [...new Set(String(s || '').split(',').map(normTag).fil
 sheet.addEventListener('close', async () => {
   const action = sheet.returnValue;
   sheet.returnValue = '';
-  if (action !== 'save' && action !== 'delete') return;
-  if (!S.sheet) return;
+  if (action !== 'save' && action !== 'delete') { if (S.lk?.touched) { S.lk.touched = false; render(); } return; }
+  if (!S.sheet) { if (S.lk?.touched) { S.lk.touched = false; render(); } return; }
   const fd = new FormData(sheetForm);
   const { form, id, occKey, preset } = S.sheet;
   const f = S.forms[form];
