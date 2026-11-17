@@ -76,13 +76,13 @@ for (const p of people) {
 }
 // Hand-made one-off copies of the generic DM task that were tied to a person (e.g. the 17th, Ada linked "during" it):
 // they become that person's DM task; done when the person was already marked messaged that day.
-for (const t of entries.filter((e) => e.type === 'task' && !e.rrule && e.status !== 'done' && /linkedin dm/i.test(e.title) && e.date)) {
+for (const t of entries.filter((e) => e.type === 'task' && !e.rrule && /linkedin dm/i.test(e.title) && e.date && e.date.slice(0, 10) >= new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10))) {
   const l = links.find((x) => (x.from_id === t.id || x.to_id === t.id) && entries.find((e) => e.id === (x.from_id === t.id ? x.to_id : x.from_id))?.form === 'person');
   if (!l) continue;
   const p = entries.find((e) => e.id === (l.from_id === t.id ? l.to_id : l.from_id));
   if (people.includes(p)) continue; // handled above
   const day = t.date.slice(0, 10), title = `DM ${p.title}`, pd = J(p.data);
-  const wasSent = p.status !== 'to-reach' && pd.messaged_on === day;
+  const wasSent = t.status === 'done' || (p.status !== 'to-reach' && pd.messaged_on === day);
   const td = { ...J(t.data), ...(wasSent ? { done_on: day } : {}) };
   out.push(`UPDATE entries SET title=${S(title)}, notes=NULL, status=${S(wasSent ? 'done' : 'todo')}, data=${S(JSON.stringify(td))}, updated_at=${S(now)} WHERE id=${S(t.id)};`);
   out.push(`DELETE FROM links WHERE id=${S(l.id)};`);
