@@ -51,6 +51,12 @@ Every entry has a `notes` column (not buried in data), and every sheet shows it.
 | `about`      | from concerns to                  | food log → recipe, chat → person, gym session → plan |
 | `session-of` | from (an event) is time for to    | work sessions for a task or project |
 
+`to_occ` (optional, `YYYY-MM-DD`) points a link at one occurrence of a recurring target, for example a task to finish before today's class; null is the whole series. Prep reminders, the before task's due time and the hanging tabs on the timeline follow that occurrence, including when it is moved.
+
+In the app you link by hand from one picker (edit sheet "Links", or "Link" on an entry page): pick Before, During, After, Part of or Related, then search or type a new task. Direction is inferred: the task is the from side, events and then things are what it hangs on. On the home timeline each event card shows its linked tasks as small tabs: before tasks above the card, during tasks inside, after tasks below. Tap toggles done, press and hold opens.
+
+People are things. Reaching out is a task ("DM Ada Lovelace", linked about the person), optionally with a time block (a session event linked session-of the task, "Schedule it"). Tasks and events convert into each other ("Make it an event" / "Make it a task"). Only events sit on the timeline. A repeating task's occurrence can be stood in for by a specific task linked part-of the series at that occurrence ("Send one LinkedIn DM" on the 18th = "DM Alan Turing").
+
 `offset_min` is optional: when the from-entry is due relative to the to-entry (for example -1440 = a day before). When it is null, `before` tasks use the target's `prep_lead` (night before, morning of, N minutes). Moving an event re-dates its open `before` tasks. Sheets show both directions ("Before this", "Part of", "Sessions"...). The old `data.before` and `data.sessions` are gone.
 
 ## Recurrence

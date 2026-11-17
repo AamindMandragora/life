@@ -1,6 +1,6 @@
 // The subscribable ICS feed (Apple Calendar: File > New Calendar Subscription).
 // Times are floating local times, so they show in whatever timezone the phone is in. Recurring events keep their RRULE.
-import { formKey, isDone, isTimed, addMin, addDay, parseRule, FORMS } from '../public/model.js';
+import { formKey, isDone, isTimed, addMin, addDay, parseRule, FORMS, occStart } from '../public/model.js';
 
 import { context, prepAt } from './reminders.js';
 
@@ -53,9 +53,9 @@ export function buildFeed(all) {
     ev.push('END:VEVENT');
     L.push(...ev);
   };
-  const prep = (e, date) => {
-    const todo = cx.prepOpen(e.id).map((t) => t.title);
-    if (todo.length) vevent(`${e.id}-prep`, `Before ${e.title}: ${todo.join(', ')}`, prepAt(date, e.data?.prep_lead || 'night'), 15, ['PT0M']);
+  const prep = (e, date, key = null) => {
+    const todo = cx.prepOpen(e.id, key).map((t) => t.title);
+    if (todo.length) vevent(`${e.id}${key ? '-' + key : ''}-prep`, `Before ${e.title}: ${todo.join(', ')}`, prepAt(date, e.data?.prep_lead || 'night'), 15, ['PT0M']);
   };
   const descOf = (e) => [e.notes, e.data?.link].filter(Boolean).join('\n');
 
@@ -73,9 +73,11 @@ export function buildFeed(all) {
         if (!rule) continue;
         if (d.ext_title || d.external) continue; // also lives in an imported calendar
         const occ = d.occ || {};
-        const exdates = Object.entries(occ).filter(([, v]) => v.skip || v.start || (isTask && v.done)).map(([day]) => (isTimed(e.date) ? `${day}${e.date.slice(10, 16)}` : day));
+        const covered = isTask ? cx.L.in(e.id, 'part-of').filter((l) => l.to_occ).map((l) => l.to_occ) : [];
+        const exdates = [...new Set([...Object.entries(occ).filter(([, v]) => v.skip || v.start || (isTask && v.done)).map(([day]) => day), ...covered])].map((day) => (isTimed(e.date) ? `${day}${e.date.slice(10, 16)}` : day));
         vevent(e.id, title, e.date, mins, alarms, { desc: descOf(e), rrule: rule, exdates });
-        for (const [day, v] of Object.entries(occ)) if (v.start && !v.skip && !(isTask && v.done)) vevent(`${e.id}-${day}`, title, v.start, v.minutes ?? mins, alarms, { desc: descOf(e) });
+        for (const [day, v] of Object.entries(occ)) if (v.start && !v.skip && !(isTask && v.done) && !covered.includes(day)) vevent(`${e.id}-${day}`, title, v.start, v.minutes ?? mins, alarms, { desc: descOf(e) });
+        for (const key of new Set(cx.L.in(e.id, 'before').filter((l) => l.to_occ).map((l) => l.to_occ))) { const st = occStart(e, key); if (st) prep(e, st, key); }
         continue;
       }
       if (isDone(e, forms)) continue;

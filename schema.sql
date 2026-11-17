@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS links (
   user_id TEXT NOT NULL,
   from_id TEXT NOT NULL,
   to_id TEXT NOT NULL,
+  to_occ TEXT,                               -- optional: one occurrence (YYYY-MM-DD) of a recurring to_id; NULL = the whole entry
   type TEXT NOT NULL,                        -- before | during | after | part-of | about | session-of | <custom>
   offset_min INTEGER,                        -- optional: from is due this many minutes relative to to
   data TEXT NOT NULL DEFAULT '{}',

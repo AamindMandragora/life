@@ -8,7 +8,7 @@ Send `Authorization: Bearer <token>` with every request. Use `APP_TOKEN`, or mak
 
 ```
 entry  { id, type, form, title, status, date, minutes, rrule, notes, data, tags[], created_at, updated_at }
-link   { id, from_id, to_id, type, offset_min, data }
+link   { id, from_id, to_id, to_occ, type, offset_min, data }
 ```
 
 **type** is one of:
@@ -69,7 +69,15 @@ link   { id, from_id, to_id, type, offset_min, data }
 | `about`      | food log → recipe, chat → person |
 | `session-of` | work-session event → task |
 
-Custom link types are allowed.
+Custom link types are allowed. The app offers five in plain words: Before, During, After, Part of, Related (`about`).
+
+**One occurrence**: `to_occ: "YYYY-MM-DD"` points a link at one occurrence of a recurring `to_id` (the occurrence key `/day` returns); `null` means the whole series. Anywhere a link target is accepted you can also write `"id@YYYY-MM-DD"`.
+
+**Prep follows**: a task linked `before` something is due by its prep time (`prep_lead`: night before 8pm by default, or the start if that has passed), keeping an earlier due date it already had. Moving the target, or one occurrence, re-dates its open `before` tasks; PATCH returns them in `related`.
+
+**Standing in for a repeating task**: a task linked `part-of` a repeating task with `to_occ` replaces that day's occurrence (it hides, and the reminder comes from the specific task). Example: "DM Alan Turing" part-of "Send one LinkedIn DM" on 2026-11-18.
+
+**Scheduled tasks**: a work session linked `session-of` a task is its time block. When it starts at the task's due time only the task reminds.
 
 ## Endpoints
 
@@ -82,7 +90,7 @@ Custom link types are allowed.
 | PATCH | `/entries/:id` | fields replace; `data` merges (null deletes); `tags` replaces; `add_tags`/`remove_tags`; `occ` merges per occurrence; `links` adds |
 | DELETE | `/entries/:id?cascade=before` | also deletes its work sessions; `cascade=before` deletes prep tasks too |
 | POST | `/entries/:id/done` | `{on: "YYYY-MM-DD"}` for one occurrence of a recurring event or task; a repeat-after-done task moves to its next due date; `{undo: true}` to reopen |
-| GET/POST | `/links` (`?entry=id`) | POST `{from, to, type, offset_min}` |
+| GET/POST | `/links` (`?entry=id`) | POST `{from, to, type, to_occ?, offset_min}`; `to` may be `id@YYYY-MM-DD` |
 | DELETE | `/links/:id` | |
 | GET | `/tags` | with counts and area config |
 | PUT | `/tags/:path` | config `{label, color, icon, tile, order, widgets}`; `tile: true` puts it on the home screen |
@@ -114,7 +122,8 @@ One line in. It infers type, form, dates, tags and links:
 ```
 buy chicken                                   task/shop, food
 HW 12 374 due dec 8 9pm                       task/assignment, part-of CS 374, school/CS 374
-interview with Modular fri 2pm - bring resume event/interview + "before" task "Resume"
+interview with Modular fri 2pm - bring resume event/interview + "before" task "Resume" (first occurrence if it repeats)
+DM Ada                                 task "DM Ada Lovelace", related to the person
 CS 374 review every tue thu 7pm               event/class, FREQ=WEEKLY;BYDAY=TU,TH
 gym 5-6pm tomorrow                            event, 60 min
 add GPU backend to cherimoya                  task, part-of cherimoya, projects

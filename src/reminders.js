@@ -1,7 +1,7 @@
 // When each push reminder fires, in local floating time ('YYYY-MM-DDTHH:MM'). Used by the cron in worker.js.
-import { FORMS, formKey, isDone, occurrences, linkIndex, addMin, addDay, isTimed, reminderLabel, dowOf, repeatsAfter } from '../public/model.js';
+import { FORMS, formKey, isDone, occurrences, linkIndex, addMin, addDay, isTimed, reminderLabel, dowOf, repeatsAfter, prepAt, coveredBy } from '../public/model.js';
 
-export { utcToLocal } from '../public/model.js';
+export { utcToLocal, prepAt } from '../public/model.js';
 
 function human(min) {
   if (min < 60) return `${min} min`;
@@ -15,13 +15,6 @@ const fmtClock = (local) => {
   return m ? `${h}:${String(m).padStart(2, '0')}${ap}` : `${h}${ap}`;
 };
 
-// When an item's "before" tasks are due: night before 8pm by default.
-export function prepAt(date, lead = 'night') {
-  if (lead === 'night') return `${addDay(date, -1)}T20:00`;
-  if (lead === 'morning') return `${date.slice(0, 10)}T09:00`;
-  const moment = isTimed(date) ? date.slice(0, 16) : `${date}T09:00`;
-  return addMin(moment, -Number(lead));
-}
 
 export function context(all) {
   const forms = { ...FORMS, ...(all.settings?.forms || {}) };
@@ -29,10 +22,15 @@ export function context(all) {
   const L = linkIndex(all.links || []);
   const places = new Map(all.entries.filter((e) => e.form === 'place').map((p) => [p.title.toLowerCase(), p]));
   const parentOf = (e, type) => { const l = L.out(e.id, type)[0]; return l ? byId.get(l.to_id) : null; };
-  const prepOpen = (id) => L.in(id, 'before').map((l) => byId.get(l.from_id)).filter((t) => t && !isDone(t, forms));
-  const label = (e) => reminderLabel(e, { course: formKey(e) === 'assignment' ? parentOf(e, 'part-of')?.title : null, parent: parentOf(e, 'session-of')?.title });
+  // Open prep tasks of an entry, or of one occurrence (key) of a recurring one.
+  const prepOpen = (id, key = null) => L.inOcc(id, 'before', key).map((l) => byId.get(l.from_id)).filter((t) => t && !isDone(t, forms));
+  // Recurring-task occurrences stood in for by a specific task ("Send one LinkedIn DM" on the 18th = "DM Alan Turing").
+  const coverOf = (e, key) => coveredBy(L, e, key).map((l) => byId.get(l.from_id)).filter(Boolean);
+  // A task "scheduled" by a work session that starts exactly when it is due: the task's reminder is the one that fires.
+  const scheduledTask = (s) => { const t = parentOf(s, 'session-of'); return t && t.type === 'task' && !isDone(t, forms) && t.date && s.date && t.date.slice(0, 16) === s.date.slice(0, 16) ? t : null; };
+  const label = (e) => { const p = formKey(e) === 'session' ? parentOf(e, 'session-of') : null; return p && p.type === 'task' && !p.form && p.title === e.title ? e.title : reminderLabel(e, { course: formKey(e) === 'assignment' ? parentOf(e, 'part-of')?.title : null, parent: parentOf(e, 'session-of')?.title }); };
   const placeOf = (n) => n && places.get(String(n).toLowerCase().trim());
-  return { forms, byId, L, placeOf, parentOf, prepOpen, label };
+  return { forms, byId, L, placeOf, parentOf, prepOpen, coverOf, scheduledTask, label };
 }
 
 // All reminders with fire time in (from, to].
@@ -51,17 +49,21 @@ export function computeReminders(all, from, to) {
     const pl = cx.placeOf(loc);
     if (pl?.data?.travel) add(addMin(start, -Number(pl.data.travel)), `Leave now for ${e.title}`, `${pl.data.travel} min to ${pl.title}`, `go-${e.id}-${start.slice(0, 10)}`);
   };
-  const prep = (e, date) => {
-    const todo = cx.prepOpen(e.id).map((t) => t.title);
+  const prep = (e, date, key = null) => {
+    const todo = cx.prepOpen(e.id, key).map((t) => t.title);
     if (!todo.length) return;
-    add(prepAt(date, e.data?.prep_lead || 'night'), `Before ${e.title}`, `Still to do: ${todo.join(', ')}`, `prep-${e.id}`);
-    if (isTimed(date)) add(addMin(date, -75), `Leaving soon for ${e.title}?`, `Still not done: ${todo.join(', ')}`, `prep2-${e.id}`);
+    const k = key ? `${e.id}-${key}` : e.id;
+    add(prepAt(date, e.data?.prep_lead || 'night'), `Before ${e.title}`, `Still to do: ${todo.join(', ')}`, `prep-${k}`, `/#/e/${e.id}`);
+    if (isTimed(date)) add(addMin(date, -75), `Leaving soon for ${e.title}?`, `Still not done: ${todo.join(', ')}`, `prep2-${k}`, `/#/e/${e.id}`);
   };
 
   // Events (one-off and every occurrence of recurring ones).
   for (const o of occurrences(all.entries, addDay(from, -1), addDay(to, 3), forms)) {
     const e = o.e, f = forms[formKey(e)] || FORMS.event;
     if (o.done || (!o.recurring && isDone(e, forms))) continue;
+    if (e.type === 'task' && cx.coverOf(e, o.key).length) continue; // the standing-in task reminds instead
+    if (formKey(e) === 'session' && !o.recurring && cx.scheduledTask(e)) continue; // its task reminds at the same moment
+    if (formKey(e) === 'session' && (() => { const t = cx.parentOf(e, 'session-of'); return t && t.type === 'task' && t.title === e.title && isDone(t, forms); })()) continue; // its task is already done
     if (formKey(e) === 'gym') {
       const pl = cx.placeOf(o.location);
       const lead = pl?.data?.travel ? Number(pl.data.travel) : 30;
@@ -75,7 +77,7 @@ export function computeReminders(all, from, to) {
       add(addMin(o.start, -lead), title, body, `i-${o.occId}`);
     } else if (lead != null && !o.timed) add(`${o.start}T09:00`, cx.label(e), 'Today', `i-${o.occId}`);
     if (o.timed) travel(e, o.start, o.location);
-    if (!o.recurring) prep(e, o.start);
+    prep(e, o.start, o.recurring ? o.key : null);
   }
 
   // Tasks and things with a date.
@@ -104,9 +106,10 @@ export function computeReminders(all, from, to) {
       continue;
     }
     const lead = leadOf(e, f);
+    const url = e.type === 'task' ? `/#/e/${e.id}` : '/#/';
     if (lead != null) {
-      if (timed) add(addMin(e.date, -lead), cx.label(e), (lead ? `In ${human(lead)} (${fmtClock(e.date)})` : `Now (${fmtClock(e.date)})`) + (d.location ? ` · ${d.location}` : ''), `i-${e.id}`);
-      else add(`${e.date}T09:00`, cx.label(e), formKey(e) === 'assignment' ? 'Due today' : 'Today', `i-${e.id}`);
+      if (timed) add(addMin(e.date, -lead), cx.label(e), (lead ? `In ${human(lead)} (${fmtClock(e.date)})` : `Now (${fmtClock(e.date)})`) + (d.location ? ` · ${d.location}` : ''), `i-${e.id}`, url);
+      else add(`${e.date}T09:00`, cx.label(e), formKey(e) === 'assignment' ? 'Due today' : 'Today', `i-${e.id}`, url);
       if (f.dayBefore) add(`${addDay(e.date, -1)}T09:00`, cx.label(e), 'Due tomorrow', `a-${e.id}`);
     }
     if (timed) travel(e, e.date, d.location);

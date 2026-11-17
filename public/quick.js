@@ -110,7 +110,14 @@ export function parseQuick(raw, ctx = {}) {
   }).find(Boolean);
   const projHit = (ctx.projects || []).find((p) => { const k = p.title.toLowerCase().split(/[\s:(]/)[0].replace(/[^a-z0-9]/g, ''); return k.length > 2 && new RegExp(`\\b${k}\\b`, 'i').test(title); });
 
-  if ((m = title.match(/\b(OA|online assessment|hackerrank|codesignal|phone screen|recruiter call|technical interview|behavioral interview|final round|superday|interview)\b/i))) {
+  // Reaching out to someone you track: "DM Ada" -> task "DM Ada Lovelace", related to the person.
+  const reach = title.match(/^(dm|message|msg|email|e-mail|text|ping|call|reach out to|follow up with|thank)\s+(.+)$/i);
+  const who = reach && findPerson(reach[2], ctx.people || []);
+  if (who) {
+    title = `${reach[1].length <= 3 ? reach[1].toUpperCase() : cap(reach[1].toLowerCase())} ${who.p.title}${who.rest ? ' ' + who.rest : ''}`;
+    parent = { id: who.p.id, type: 'about' };
+    tags.push(...(who.p.tags?.length ? who.p.tags : ['jobs']));
+  } else if ((m = title.match(/\b(OA|online assessment|hackerrank|codesignal|phone screen|recruiter call|technical interview|behavioral interview|final round|superday|interview)\b/i))) {
     type = 'event'; form = 'interview';
     const w = m[1].toLowerCase();
     data.type = /^oa$|online|hackerrank|codesignal/.test(w) ? 'OA' : /phone/.test(w) ? 'Phone screen' : /recruiter/.test(w) ? 'Recruiter call' : /behav/.test(w) ? 'Behavioral' : /final|super/.test(w) ? 'Final round' : 'Technical';
@@ -159,6 +166,16 @@ export function parseQuick(raw, ctx = {}) {
   if (rrule && !time && finalType === 'event') time = '09:00';
   if (repeatAfter && finalType === 'task') data.repeat = { after: repeatAfter };
   return { type: finalType, form, title: cap(title || raw.trim()), date: date ? date + (time ? 'T' + time : '') : null, status, tags: [...new Set(tags)], data, prep, parent, rrule: finalType === 'event' || finalType === 'task' ? rrule : null, minutes };
+}
+
+// "Ada", "ada lovelace about MLIR" -> {p, rest}. Full names first, then a unique first name.
+function findPerson(text, people) {
+  const low = text.toLowerCase().trim();
+  const full = people.filter((p) => low === p.title.toLowerCase() || low.startsWith(p.title.toLowerCase() + ' ')).sort((a, b) => b.title.length - a.title.length)[0];
+  if (full) return { p: full, rest: text.trim().slice(full.title.length).trim() };
+  const first = low.split(/\s+/)[0];
+  const hits = people.filter((p) => p.title.toLowerCase().split(/\s+/)[0] === first);
+  return hits.length === 1 ? { p: hits[0], rest: text.trim().split(/\s+/).slice(1).join(' ') } : null;
 }
 
 function resolveTag(t, known) {

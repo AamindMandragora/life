@@ -81,21 +81,62 @@ export const firstStatus = (form, forms = FORMS) => forms[form]?.statuses?.[0] ?
 export const doneStatus = (form, forms = FORMS) => forms[form]?.done?.[0] ?? 'done';
 
 // ---------- links ----------
+// [label when this entry is the from side, label when it is the to side, group label on the target's page]
 export const LINK_TYPES = {
-  before: ['Before', 'Before this'],
-  during: ['During', 'During this'],
-  after: ['After', 'After this'],
-  'part-of': ['Part of', 'Parts'],
-  about: ['About', 'Related'],
-  'session-of': ['Session for', 'Sessions'],
+  before: ['Before', 'Before this', 'Before this'],
+  during: ['During', 'During this', 'During this'],
+  after: ['After', 'After this', 'After this'],
+  'part-of': ['Part of', 'Includes', 'Parts'],
+  about: ['Related', 'Related', 'Related'],
+  'session-of': ['Time for', 'Scheduled', 'Sessions'],
 };
+// The five choices the app offers when you link by hand.
+export const LINK_PICK = [['before', 'Before'], ['during', 'During'], ['after', 'After'], ['part-of', 'Part of'], ['about', 'Related']];
+export const OCC_RE = /^\d{4}-\d{2}-\d{2}$/;
+// "id@YYYY-MM-DD" (an occurrence id, as get_day and the app use) -> {id, occ}
+export function splitRef(ref, occ = null) {
+  const m = String(ref || '').match(/^(.+)@(\d{4}-\d{2}-\d{2})$/);
+  return m ? { id: m[1], occ: m[2] } : { id: ref, occ: occ && OCC_RE.test(occ) ? occ : null };
+}
 export function linkIndex(links) {
   const from = new Map(), to = new Map();
   for (const l of links) {
     (from.get(l.from_id) || from.set(l.from_id, []).get(l.from_id)).push(l);
     (to.get(l.to_id) || to.set(l.to_id, []).get(l.to_id)).push(l);
   }
-  return { from, to, out: (id, type) => (from.get(id) || []).filter((l) => !type || l.type === type), in: (id, type) => (to.get(id) || []).filter((l) => !type || l.type === type) };
+  return {
+    from, to,
+    out: (id, type) => (from.get(id) || []).filter((l) => !type || l.type === type),
+    in: (id, type) => (to.get(id) || []).filter((l) => !type || l.type === type),
+    // Links that point at one occurrence (occ = 'YYYY-MM-DD') or, with occ null, at the entry as a whole.
+    inOcc: (id, type, occ = null) => (to.get(id) || []).filter((l) => (!type || l.type === type) && (l.to_occ || null) === (occ || null)),
+  };
+}
+// Original start of one occurrence after per-occurrence moves; null when it is skipped.
+export function occStart(e, key) {
+  if (!e?.date) return null;
+  if (!e.rrule || !key) return e.date;
+  const ov = e.data?.occ?.[key] || {};
+  if (ov.skip) return null;
+  return ov.start || key + e.date.slice(10);
+}
+// When "before" tasks are due: night before 8pm by default, 'morning' = 9am that day, a number = minutes before.
+export function prepAt(date, lead = 'night') {
+  if (lead === 'night') return `${addDay(date, -1)}T20:00`;
+  if (lead === 'morning') return `${date.slice(0, 10)}T09:00`;
+  const moment = isTimed(date) ? date.slice(0, 16) : `${date}T09:00`;
+  return addMin(moment, -Number(lead) || 0);
+}
+// The due time of a prep task for something starting at `start`. If the lead time has already passed, it is due at the start.
+export function prepDue(start, lead = 'night', nowLocal = null) {
+  if (!start) return null;
+  const at = prepAt(start, lead || 'night');
+  if (nowLocal && at < nowLocal.slice(0, 16)) return isTimed(start) ? start.slice(0, 16) : start.slice(0, 10);
+  return at;
+}
+// Recurring-task occurrences that a specific task stands in for (that task linked part-of the series at that occurrence).
+export function coveredBy(L, e, key) {
+  return e?.rrule ? L.inOcc(e.id, 'part-of', key) : [];
 }
 
 // ---------- tags ----------

@@ -18,7 +18,9 @@ const INSTRUCTIONS = `Life is the user's personal tracker. Everything is an entr
 - log: a record (food eaten with kcal/protein, weigh-ins, workouts)
 Entry fields: {id, type, form, title, status, date, minutes, rrule, notes, data, tags}. Dates are floating local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM". Call get_day first for today's date.
 Tags are slash paths and classify entries: school, school/CS 374, gym, food, jobs, projects, social, goals, places. Filtering by "school" includes "school/CS 374".
-Links relate entries: ${Object.keys(LINK_TYPES).join(', ')}. "before" = prep task to do before an event or person chat; "part-of" = assignment -> course, task -> project; "session-of" = a work-session event for a task; "about" = food log -> recipe, chat -> person.
+Links relate entries: ${Object.keys(LINK_TYPES).join(', ')}. "before"/"during"/"after" = a task to do before, during or after an event (or a person chat); "part-of" = assignment -> course, task -> project; "session-of" = a work-session event (a scheduled time block) for a task; "about" = related: food log -> recipe, "DM <name>" task -> person. A link can target one occurrence of a recurring event (link.occurrence = YYYY-MM-DD), e.g. a task to finish before today's class; without it, it targets the whole series.
+People are things (form person). Reaching out is a task ("DM Ada Lovelace") linked about the person; give it a time block with a session event linked session-of the task. Don't date a person with a time to mean "message them then".
+A repeating task can be stood in for on one day by a specific task linked part-of the series with occurrence = that day ("Send one LinkedIn DM" on 2026-11-18 = "DM Alan Turing"); that occurrence then hides and its reminder comes from the specific task.
 Forms (field presets; omit form for a plain task/event/thing/log):
 ${formDocs}
 Repeating tasks: fixed cadence = a task with an rrule (mark one occurrence done with update_entry done + on); "again N days after done" = data.repeat = {after: N} (done moves the due date). Templates are things with form template (data: form, title, minutes, tags, before/during/after task titles). Saved views are tags whose config.query is a search like "type:task open due:<7d tag:school".
@@ -34,7 +36,7 @@ const entrySchema = {
     type: { type: 'string', enum: TYPES }, form: { type: 'string', description: 'Optional form (field preset)' }, title: { type: 'string' }, status: { type: 'string' },
     date: { type: 'string' }, minutes: { type: 'number' }, rrule: { type: 'string', description: 'Events only, e.g. FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261209' },
     notes: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, data: { type: 'object' },
-    links: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, to: { type: 'string', description: 'id of the entry this one links to' } } } },
+    links: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, to: { type: 'string', description: 'id of the entry this one links to ("id@YYYY-MM-DD" for one occurrence of a recurring event)' }, occ: { type: 'string', description: 'optional occurrence YYYY-MM-DD' } } } },
   },
   required: ['title'],
 };
@@ -46,7 +48,7 @@ const TOOLS = [
   { name: 'quick_add', description: "Create entries from one line of the app's quick-add language (dates, times, #tags, 'every tue thu', '600 kcal', '- bring X' prep tasks). Use dry_run to preview.", inputSchema: { type: 'object', properties: { text: { type: 'string' }, form: { type: 'string', description: 'Force a form' }, dry_run: { type: 'boolean' } }, required: ['text'] } },
   { name: 'update_entry', description: 'Change an entry. data is merged (null removes a key). tags replaces; add_tags/remove_tags edit. occ edits single occurrences of a recurring event. done: true marks it done with the form-appropriate status (pass on for a recurring event).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string' }, date: { type: ['string', 'null'] }, minutes: { type: ['number', 'null'] }, rrule: { type: ['string', 'null'] }, notes: { type: ['string', 'null'] }, data: { type: 'object' }, tags: { type: 'array', items: { type: 'string' } }, add_tags: { type: 'array', items: { type: 'string' } }, remove_tags: { type: 'array', items: { type: 'string' } }, occ: { type: 'object' }, done: { type: 'boolean' }, on: { type: 'string', description: 'Occurrence date for done on a recurring event' } }, required: ['id'] } },
   { name: 'delete_entry', description: 'Permanently delete an entry (its work sessions go too; cascade_before also deletes its prep tasks).', inputSchema: { type: 'object', properties: { id: { type: 'string' }, cascade_before: { type: 'boolean' } }, required: ['id'] } },
-  { name: 'link', description: `Link two entries: from -> to with a type (${Object.keys(LINK_TYPES).join(', ')}, or custom). offset_min is optional.`, inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, type: { type: 'string' }, offset_min: { type: 'number' } }, required: ['from', 'to', 'type'] } },
+  { name: 'link', description: `Link two entries: from -> to with a type (${Object.keys(LINK_TYPES).join(', ')}, or custom). For one occurrence of a recurring event pass occurrence (YYYY-MM-DD, the key get_day returns) or to = "id@YYYY-MM-DD"; leave it out to link the whole series. A task linked before something is re-dated to its prep time and follows it when it moves. offset_min is optional.`, inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, type: { type: 'string' }, occurrence: { type: 'string', description: 'YYYY-MM-DD: link to that one occurrence of a recurring "to"' }, offset_min: { type: 'number' } }, required: ['from', 'to', 'type'] } },
   { name: 'unlink', description: 'Remove a link by its id (see get_entry).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'log_food', description: 'Log food eaten. Give title with kcal and macros (protein/carbs/fat grams), or meal (a recipe id) and servings to use its per-serving numbers.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, kcal: { type: 'number' }, protein: { type: 'number' }, carbs: { type: 'number' }, fat: { type: 'number' }, meal: { type: 'string' }, servings: { type: 'number' }, date: { type: 'string' }, notes: { type: 'string' } } } },
   { name: 'calories', description: 'Calories and protein eaten on a day vs target, the items, and the last 7 days.', inputSchema: { type: 'object', properties: { date: { type: 'string' } } } },
@@ -74,7 +76,7 @@ const handlers = {
     const links = await db.listLinks(env, uid, e.id);
     const titles = new Map();
     for (const l of links) for (const x of [l.from_id, l.to_id]) if (x !== e.id && !titles.has(x)) titles.set(x, (await db.getEntry(env, uid, x).catch(() => null))?.title);
-    return { ...slim(e), links: links.map((l) => ({ id: l.id, type: l.type, direction: l.from_id === e.id ? 'out' : 'in', other: l.from_id === e.id ? l.to_id : l.from_id, other_title: titles.get(l.from_id === e.id ? l.to_id : l.from_id), offset_min: l.offset_min ?? undefined })) };
+    return { ...slim(e), links: links.map((l) => ({ id: l.id, type: l.type, direction: l.from_id === e.id ? 'out' : 'in', other: l.from_id === e.id ? l.to_id : l.from_id, other_title: titles.get(l.from_id === e.id ? l.to_id : l.from_id), occurrence: l.to_occ || undefined, offset_min: l.offset_min ?? undefined })) };
   },
   async add_entries(env, uid, { entries, items }) {
     const list = entries || (items || []).map((i) => ({ ...i, form: i.form || i.kind }));
@@ -84,9 +86,10 @@ const handlers = {
   },
   async quick_add(env, uid, { text, form, dry_run }) {
     const s = await db.getSettings(env, uid);
-    const p = parseQuick(String(text), { ...(await quickContext(env, uid, s)), form });
+    const ctx = await quickContext(env, uid, s);
+    const p = parseQuick(String(text), { ...ctx, form });
     if (dry_run) return p;
-    return { parsed: p, added: (await db.createEntries(env, uid, quickToEntries(p), mergeForms(s.forms))).map(slim) };
+    return { parsed: p, added: (await db.createEntries(env, uid, quickToEntries(p, { now: ctx.now }), mergeForms(s.forms))).map(slim) };
   },
   async update_entry(env, uid, a) {
     const forms = mergeForms((await db.getSettings(env, uid)).forms);
@@ -98,7 +101,7 @@ const handlers = {
     return slim(await db.updateEntry(env, uid, id, patch, forms));
   },
   async delete_entry(env, uid, { id, cascade_before }) { return db.deleteEntry(env, uid, id, cascade_before ? 'before' : ''); },
-  async link(env, uid, a) { return db.addLink(env, uid, { from_id: a.from, to_id: a.to, type: a.type, offset_min: a.offset_min }); },
+  async link(env, uid, a) { return db.addLink(env, uid, { from_id: a.from, to_id: a.to, to_occ: a.occurrence, type: a.type, offset_min: a.offset_min }, mergeForms((await db.getSettings(env, uid)).forms)); },
   async unlink(env, uid, { id }) { return db.deleteLink(env, uid, id); },
   async log_food(env, uid, a) {
     const nowL = await db.localNow(env, uid);

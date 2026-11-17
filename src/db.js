@@ -1,5 +1,5 @@
 // D1 data access for Life v2. Every function takes the user id; nothing crosses users.
-import { FORMS, TYPES, normTag, utcToLocal, isDone, formKey, doneStatus, repeatsAfter, nextAfterDone, matchQuery } from '../public/model.js';
+import { FORMS, TYPES, normTag, utcToLocal, isDone, formKey, doneStatus, repeatsAfter, nextAfterDone, matchQuery, splitRef, occStart, prepDue } from '../public/model.js';
 
 export const now = () => new Date().toISOString();
 const J = (s, d = {}) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -7,7 +7,7 @@ const J = (s, d = {}) => { try { return s ? JSON.parse(s) : d; } catch { return 
 export function rowToEntry(r, tags = []) {
   return { id: r.id, type: r.type, form: r.form, title: r.title, status: r.status, date: r.date, minutes: r.minutes, rrule: r.rrule, notes: r.notes, data: J(r.data), tags, created_at: r.created_at, updated_at: r.updated_at };
 }
-const rowToLink = (r) => ({ id: r.id, from_id: r.from_id, to_id: r.to_id, type: r.type, offset_min: r.offset_min, data: J(r.data), created_at: r.created_at });
+const rowToLink = (r) => ({ id: r.id, from_id: r.from_id, to_id: r.to_id, to_occ: r.to_occ ?? null, type: r.type, offset_min: r.offset_min, data: J(r.data), created_at: r.created_at });
 
 export async function getSettings(env, uid) {
   const { results } = await env.DB.prepare('SELECT key, value FROM settings WHERE user_id=?').bind(uid).all();
@@ -156,18 +156,31 @@ export function prepareEntry(env, uid, it, forms = FORMS) {
   const links = [];
   for (const l of it.links || []) {
     if (!l || (!l.to && !l.from) || !l.type) continue;
-    const link = { id: crypto.randomUUID(), from_id: l.from || e.id, to_id: l.to || e.id, type: l.type, offset_min: l.offset_min ?? null, data: l.data || {}, created_at: t };
+    const to = l.to ? splitRef(l.to, l.occ || l.to_occ) : { id: e.id, occ: l.occ || l.to_occ || null };
+    const link = { id: crypto.randomUUID(), from_id: l.from || e.id, to_id: to.id, to_occ: to.occ, type: l.type, offset_min: l.offset_min ?? null, data: l.data || {}, created_at: t };
     links.push(link);
     stmts.push(linkStmt(env, uid, link));
   }
   return { entry: e, links, stmts };
 }
-const linkStmt = (env, uid, l) => env.DB.prepare('INSERT INTO links (id,user_id,from_id,to_id,type,offset_min,data,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(l.id, uid, l.from_id, l.to_id, l.type, l.offset_min, JSON.stringify(l.data || {}), l.created_at);
+const linkStmt = (env, uid, l) => env.DB.prepare('INSERT INTO links (id,user_id,from_id,to_id,to_occ,type,offset_min,data,created_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(l.id, uid, l.from_id, l.to_id, l.to_occ || null, l.type, l.offset_min, JSON.stringify(l.data || {}), l.created_at);
 
 export async function createEntries(env, uid, list, forms) {
   const made = list.map((it) => prepareEntry(env, uid, it, forms));
   const stmts = made.flatMap((m) => m.stmts);
   for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+  // An undated task created "before" something is due by its prep time.
+  let nowL = null;
+  for (const m of made) {
+    const l = m.links.find((x) => x.type === 'before' && x.from_id === m.entry.id);
+    if (!l || m.entry.type !== 'task' || m.entry.date || m.entry.rrule) continue;
+    const b = made.find((x) => x.entry.id === l.to_id)?.entry || (await getEntry(env, uid, l.to_id).catch(() => null));
+    const start = b && (l.to_occ ? occStart(b, l.to_occ) : b.rrule ? null : b.date);
+    if (!start) continue;
+    nowL ||= await localNow(env, uid);
+    m.entry.date = prepDue(start, b.data?.prep_lead || 'night', nowL);
+    await env.DB.prepare('UPDATE entries SET date=? WHERE user_id=? AND id=?').bind(m.entry.date, uid, m.entry.id).run();
+  }
   return made.map((m) => ({ ...m.entry, links: m.links }));
 }
 
@@ -207,10 +220,38 @@ export async function updateEntry(env, uid, id, patch, forms = FORMS) {
   }
   for (const l of patch.links || []) {
     if (!l?.type || (!l.to && !l.from)) continue;
-    stmts.push(linkStmt(env, uid, { id: crypto.randomUUID(), from_id: l.from || c.id, to_id: l.to || c.id, type: l.type, offset_min: l.offset_min ?? null, data: l.data || {}, created_at: now() }));
+    const to = l.to ? splitRef(l.to, l.occ || l.to_occ) : { id: c.id, occ: l.occ || l.to_occ || null };
+    stmts.push(linkStmt(env, uid, { id: crypto.randomUUID(), from_id: l.from || c.id, to_id: to.id, to_occ: to.occ, type: l.type, offset_min: l.offset_min ?? null, data: l.data || {}, created_at: now() }));
   }
   await env.DB.batch(stmts);
+  // Prep tasks follow what they prepare for: moving an event (or one occurrence) re-dates its open "before" tasks.
+  if (n.date !== c.date || n.rrule !== c.rrule || (n.data.prep_lead || 'night') !== (c.data.prep_lead || 'night')) n.related = await followPrep(env, uid, n, null, forms);
+  else if (patch.occ) {
+    const moved = Object.keys(patch.occ).filter((k) => (c.data.occ?.[k]?.start || null) !== (n.data.occ?.[k]?.start || null) || !!c.data.occ?.[k]?.skip !== !!n.data.occ?.[k]?.skip);
+    if (moved.length) n.related = await followPrep(env, uid, n, moved, forms);
+  }
   return n;
+}
+
+// Re-dates the open "before" tasks of `target` (only the given occurrence keys, or all of them when keys is null).
+async function followPrep(env, uid, target, keys, forms = FORMS) {
+  const { results } = await env.DB.prepare("SELECT from_id, to_occ FROM links WHERE user_id=? AND to_id=? AND type='before'").bind(uid, target.id).all();
+  const todo = results.filter((l) => !keys || keys.includes(l.to_occ || null));
+  if (!todo.length) return [];
+  const nowL = await localNow(env, uid);
+  const out = [];
+  for (const l of todo) {
+    if (!l.to_occ && target.rrule) continue; // a whole-series link has no single time to follow
+    const start = l.to_occ ? occStart(target, l.to_occ) : target.date;
+    if (!start) continue;
+    const t = await getEntry(env, uid, l.from_id).catch(() => null);
+    if (!t || t.type !== 'task' || t.rrule || repeatsAfter(t) || isDone(t, forms)) continue;
+    const due = prepDue(start, target.data?.prep_lead || 'night', nowL);
+    if (t.date === due) continue;
+    await env.DB.prepare('UPDATE entries SET date=?, updated_at=? WHERE user_id=? AND id=?').bind(due, now(), uid, t.id).run();
+    out.push({ ...t, date: due });
+  }
+  return out;
 }
 
 // Deletes an entry, its tags and links. Its work sessions go with it; cascade='before' also removes its prep tasks.
@@ -232,11 +273,27 @@ export async function listLinks(env, uid, id) {
   const q = id ? env.DB.prepare('SELECT * FROM links WHERE user_id=? AND (from_id=? OR to_id=?)').bind(uid, id, id) : env.DB.prepare('SELECT * FROM links WHERE user_id=?').bind(uid);
   return (await q.all()).results.map(rowToLink);
 }
-export async function addLink(env, uid, l) {
+// l: {from_id, to_id (or "id@YYYY-MM-DD" for one occurrence), to_occ?, type, offset_min, data}
+export async function addLink(env, uid, l, forms = FORMS) {
   if (!l.from_id || !l.to_id || !l.type) throw httpError(400, 'from_id, to_id and type are required');
-  const [a, b] = await Promise.all([getEntry(env, uid, l.from_id), getEntry(env, uid, l.to_id)]);
-  const link = { id: crypto.randomUUID(), from_id: a.id, to_id: b.id, type: String(l.type), offset_min: l.offset_min ?? null, data: l.data || {}, created_at: now() };
+  const ref = splitRef(l.to_id, l.to_occ || l.occ);
+  if ((l.to_occ || l.occ) && !ref.occ) throw httpError(400, 'occurrence must be YYYY-MM-DD');
+  const [a, b] = await Promise.all([getEntry(env, uid, splitRef(l.from_id).id), getEntry(env, uid, ref.id)]);
+  if (a.id === b.id) throw httpError(400, 'An entry cannot link to itself');
+  const occ = b.rrule ? ref.occ : null;
+  const dup = await env.DB.prepare('SELECT * FROM links WHERE user_id=? AND from_id=? AND to_id=? AND type=? AND IFNULL(to_occ,\'\')=?').bind(uid, a.id, b.id, String(l.type), occ || '').first();
+  if (dup) return rowToLink(dup);
+  const link = { id: crypto.randomUUID(), from_id: a.id, to_id: b.id, to_occ: occ, type: String(l.type), offset_min: l.offset_min ?? null, data: l.data || {}, created_at: now() };
   await linkStmt(env, uid, link).run();
+  // A task linked "before" something is due by its prep time (or keeps an earlier due date it already had).
+  if (link.type === 'before' && a.type === 'task' && !a.rrule && !repeatsAfter(a) && !isDone(a, forms) && (b.type === 'event' || b.date)) {
+    const start = occ ? occStart(b, occ) : b.rrule ? null : b.date;
+    const due = start && prepDue(start, b.data?.prep_lead || 'night', await localNow(env, uid));
+    if (due && (!a.date || due < a.date)) {
+      await env.DB.prepare('UPDATE entries SET date=?, updated_at=? WHERE user_id=? AND id=?').bind(due, now(), uid, a.id).run();
+      link.related = [{ ...a, date: due }];
+    }
+  }
   return link;
 }
 export async function deleteLink(env, uid, id) {

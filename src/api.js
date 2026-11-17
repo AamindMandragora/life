@@ -4,7 +4,7 @@ import { FORMS, TYPES, mergeForms, doneStatus, formKey, isTimed } from '../publi
 import { parseQuick } from '../public/quick.js';
 import { dayAgenda, calories } from './agenda.js';
 import { makeToken, sha256 } from './auth.js';
-import { prepAt } from './reminders.js';
+import { prepDue } from '../public/model.js';
 
 export const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...headers } });
 const PRIVATE = new Set(['push_subs', 'push_last']);
@@ -20,7 +20,9 @@ export function quickToEntries(p, extra = {}) {
   const main = { type: p.type, form: p.form, title: p.title, status: p.status, date: extra.date && !p.date ? extra.date : p.date, minutes: p.minutes, rrule: p.rrule, tags: p.tags, data: p.data, links: p.parent ? [{ type: p.parent.type, to: p.parent.id }] : [] };
   main.id = crypto.randomUUID();
   if (p.prep?.length) main.data = { ...main.data, prep_lead: 'night' };
-  const prep = (p.prep || []).map((t) => ({ type: 'task', title: t, tags: p.tags, date: main.date ? prepAt(main.date).slice(0, 10) : null, links: [{ type: 'before', to: main.id }] }));
+  // "- bring X": a prep task linked before the new entry (its first occurrence when it repeats), due by the prep time.
+  const occ = main.rrule && main.date && main.type === 'event' ? main.date.slice(0, 10) : null;
+  const prep = (p.prep || []).map((t) => ({ type: 'task', title: t, tags: p.tags, date: main.date ? prepDue(main.date, 'night', extra.now) : null, links: [{ type: 'before', to: main.id, occ }] }));
   return [main, ...prep];
 }
 export async function quickContext(env, uid, settings) {
@@ -83,7 +85,8 @@ export async function v2(req, env, url, uid) {
       const b = await body();
       const list = Array.isArray(b) ? b : [b];
       const out = [];
-      for (const l of list) out.push(await db.addLink(env, uid, { from_id: l.from_id || l.from, to_id: l.to_id || l.to, type: l.type, offset_min: l.offset_min, data: l.data }));
+      const { forms } = await formsFor(env, uid);
+      for (const l of list) out.push(await db.addLink(env, uid, { from_id: l.from_id || l.from, to_id: l.to_id || l.to, to_occ: l.to_occ || l.occ || l.occurrence, type: l.type, offset_min: l.offset_min, data: l.data }, forms));
       return json(Array.isArray(b) ? out : out[0], 201);
     }
     if (m === 'DELETE' && id) return json(await db.deleteLink(env, uid, id));
@@ -131,7 +134,7 @@ export async function v2(req, env, url, uid) {
     const ctx = await quickContext(env, uid, s);
     const p = parseQuick(String(b.text), { ...ctx, form: b.form });
     if (b.dry_run) return json(p);
-    const list = quickToEntries(p, { date: b.date });
+    const list = quickToEntries(p, { date: b.date, now: ctx.now });
     const made = await db.createEntries(env, uid, list, mergeForms(s.forms));
     return json({ parsed: p, created: made }, 201);
   }
