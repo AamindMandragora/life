@@ -559,26 +559,27 @@ function shortPlace(loc) {
   return first;
 }
 
-// One card shape for everything on the timeline: an area-colored bar, the title, then time and a short place.
-// Done is muted, struck text. Controls (Start, the done ring) sit quietly on the right.
-function streamRow0(e, dur = '') {
+// One block shape for every timeline event: title, then time and a short place, all plain text.
+// Attached tasks sit on the block: before at the top, during on the right, after at the bottom.
+function streamRow0(e, att = {}) {
   const lb = e.loc && !e.done ? leaveBy(e.start, e.loc) : null;
   const closed = e.loc && openAt(e.loc, e.start) === false;
   const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : timeRange(e.start, e.end);
   const place = shortPlace(e.loc);
-  const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
-  const bar = `style="--c:${color}"`;
-  const metaOf = (extra = '') => `<div class="s"><span class="when">${when}</span>${place ? `<span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? '<span class="chip late">closed then</span>' : lb ? `<span class="leave">leave ${fmtTime(lb.slice(11, 16))}</span>` : ''}${extra}</div>`;
+  const nowL = att.now ? '<b class="now-l">Now</b> · ' : '';
+  const metaOf = (extra = '') => `<div class="s">${nowL}<span class="when">${when}</span>${place ? ` · <span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? ' · closed then' : lb ? ` · leave ${fmtTime(lb.slice(11, 16))}` : ''}${extra}</div>`;
+  const cls = `row ev-b${att.now ? ' now' : ''}${e.done ? ' done' : ''}`;
+  const mid = (main, side = '') => `${att.top || ''}<div class="ev-m">${main}${att.during || ''}${side}</div>${att.bottom || ''}`;
   if (e.parts) {
     const k = esc(`${e.start}|${e.title}`);
     const open = S.mgOpen?.has(`${e.start}|${e.title}`);
-    const parts = open ? `<div class="mg-parts">${e.parts.map((p) => `<button type="button" class="mg-p" ${entryAttrs(p)}>${timeRange(p.start, p.end)}</button>`).join('')}</div>` : '';
-    return `<div class="row ev tc mg ${e.done ? 'done' : ''}" ${bar}><div class="main" data-act="mergeToggle" data-k="${k}" aria-expanded="${!!open}"><div class="t">${esc(e.title)}</div>${metaOf()}${parts}</div><button type="button" class="mg-n" data-act="mergeToggle" data-k="${k}" aria-label="${e.parts.length} back to back">×${e.parts.length}</button></div>`;
+    const parts = open ? `<div class="mg-parts">${e.parts.map((p) => `<button type="button" class="mg-p" ${entryAttrs(p)}>${timeRange(p.start, p.end)}</button>`).join(' ')}</div>` : '';
+    return `<div class="${cls}">${mid(`<div class="main" data-act="mergeToggle" data-k="${k}" aria-expanded="${!!open}"><div class="t">${esc(e.title)}</div>${metaOf(` · ×${e.parts.length} back to back`)}${parts}</div>`)}</div>`;
   }
-  if (e.type === 'ext') return `<div class="row ev tc" ${bar} data-ev="${S.events.indexOf(e.e)}"><div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div>${metaOf()}</div></div>`;
-  if (e.gym) return `<div class="row ev tc ${e.done ? 'done' : ''}" ${bar} data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}"><div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div>${metaOf()}${dur}</div></div>`;
+  if (e.type === 'ext') return `<div class="${cls}" data-ev="${S.events.indexOf(e.e)}">${mid(`<div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`)}</div>`;
+  if (e.gym) return `<div class="${cls}" data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}">${mid(`<div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`)}</div>`;
   const it = e.it, f = F(it);
-  if (fk(it) === 'friend') return `<div class="row tc" ${bar} data-id="${it.id}" data-drag="item:${it.id}"><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf()}</div><button class="tbtn" data-act="checkin" data-type="call">Done</button></div>`;
+  if (fk(it) === 'friend') return `<div class="${cls}" data-id="${it.id}" data-drag="item:${it.id}">${mid(`<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`, '<button class="tbtn" data-act="checkin" data-type="call">Done</button>')}</div>`;
   const occ = e.o?.recurring ? ` data-occ="${e.o.key}"` : '';
   const drag = e.o?.recurring ? `occ:${it.id}:${e.o.key}` : `item:${it.id}`;
   const canCheck = f.check || e.o?.recurring;
@@ -587,32 +588,38 @@ function streamRow0(e, dur = '') {
   let timer = '', act = '';
   if (fk(it) === 'session') {
     const run = it.data.started ? Math.max(0, Math.round((new Date() - new Date(it.data.started)) / 60000)) : null;
-    if (it.data.actual != null) act = `<span class="chip">${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}</span>`;
-    if (run != null) timer = `<span class="chip live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="tbtn stop" data-act="sessTimer">Stop</button>`;
+    if (it.data.actual != null) act = ` · ${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}`;
+    if (run != null) timer = `<span class="live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="tbtn stop" data-act="sessTimer">Stop</button>`;
     else if (!e.done) timer = `<button class="tbtn" data-act="sessTimer">Start</button>`;
   }
-  return `<div class="row tc ${e.done ? 'done' : ''}" ${bar} data-id="${it.id}"${occ} data-drag="${drag}"><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf(act)}${dur}${note}</div>${timer}${chk}</div>`;
+  return `<div class="${cls}" data-id="${it.id}"${occ} data-drag="${drag}">${mid(`<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf(act)}${note}</div>`, timer + chk)}</div>`;
 }
-// Tasks hanging on an event card: before tasks above it, during inside, after below.
+// Tasks attached to an event: before, during, after. A recurring occurrence shows its own plus the series-wide ones.
 function hangsOf(it, o) {
   const none = { before: [], during: [], after: [] };
   if (!it || it.type !== 'event') return none;
   const key = o?.recurring ? o.key : null;
-  const get = (type) => S.L.inOcc(it.id, type, key).map((l) => byId(l.from_id)).filter((t) => t && t.type === 'task').sort(sortDate);
+  const get = (type) => {
+    const ls = [...S.L.inOcc(it.id, type, key), ...(key ? S.L.inOcc(it.id, type, null) : [])];
+    const ts = ls.map((l) => byId(l.from_id)).filter((t) => t && t.type === 'task');
+    return [...new Map(ts.map((t) => [t.id, t])).values()].sort(sortDate);
+  };
   const h = { before: get('before'), during: get('during'), after: get('after') };
   const p = fk(it) === 'session' ? parentOf(it, 'session-of') : null;
-  if (p && p.type === 'task' && !blockFor(it)) h.during.unshift(p);
+  if (p && p.type === 'task' && !blockFor(it) && !h.during.some((x) => x.id === p.id)) h.during.unshift(p);
   return h;
 }
-const hangChip = (t) => `<button type="button" class="hang ${done(t) ? 'done' : ''}" data-act="hang" data-tid="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>`;
-function streamRow(e) {
-  if (e.type === 'ext' || e.parts) return streamRow0(e);
+const hangChip = (t) => `<button type="button" class="hang${done(t) ? ' done' : ''}" data-act="hang" data-tid="${t.id}" title="Tap: done or not done. Hold: open">${esc(t.title)}</button>`;
+function attLine(label, xs, cls) {
+  if (!xs.length) return '';
+  const shown = xs.slice(0, 5).map(hangChip).join(', ');
+  const more = xs.length > 5 ? `, <button type="button" class="hang more" data-act="edit">${xs.length - 5} more</button>` : '';
+  return `<div class="att ${cls}">${label}: ${shown}${more}</div>`;
+}
+function streamRow(e, now = false) {
+  if (e.type === 'ext' || e.parts) return streamRow0(e, { now });
   const h = hangsOf(e.it, e.o);
-  const strip = (xs, cls) => (xs.length ? `<div class="hangs ${cls}">${xs.slice(0, 4).map(hangChip).join('')}${xs.length > 4 ? `<button type="button" class="hang more" data-act="edit">+${xs.length - 4}</button>` : ''}</div>` : '');
-  const dur = h.during.length ? `<div class="hangs hd">${h.during.map(hangChip).join('')}</div>` : '';
-  const html = streamRow0(e, dur);
-  if (!h.before.length && !h.after.length) return html;
-  return `<div class="evw" data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''}>${strip(h.before, 'hb')}${html}${strip(h.after, 'ha')}</div>`;
+  return streamRow0(e, { now, top: attLine('Before', h.before, 'att-b'), during: attLine('During', h.during, 'att-d'), bottom: attLine('After', h.after, 'att-a') });
 }
 // Back-to-back copies of one thing (same title and place, each starting when the last ends) read as one block.
 function mergeRuns(sorted) {
@@ -648,21 +655,15 @@ function stream(timed) {
     else groups.push({ start: e.start, end: endOf(e), items: [e] });
   }
   let placed = !showNow;
-  const nowRow = () => { placed = true; return `<div class="tl-now"><span>${fmtTime(now.slice(11, 16))}</span></div>`; };
+  // Now: the current event's block is marked; between events, one thin line with the time.
+  const nowRow = () => { placed = true; return `<div class="tl-now"><span>Now ${fmtTime(now.slice(11, 16))}</span></div>`; };
   const inside = (e) => showNow && !e.deadline && e.start <= now && now < e.end;
-  const card = (e) => {
-    if (!inside(e)) return streamRow(e);
-    const first = !placed;
-    placed = true;
-    const span = new Date(e.end) - new Date(e.start);
-    const pct = Math.max(4, Math.min(96, ((new Date(now) - new Date(e.start)) / span) * 100));
-    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}${first ? `<i class="now-tick"></i><span class="now-badge">${fmtTime(now.slice(11, 16))}</span>` : ''}</div>`;
-  };
-  const tlRow = (e, same = false) => `<div class="tl-row"><div class="tl-t${same ? ' same' : ''}">${clock(e.start)}<small>${ampm(e.start)}</small></div><div class="tl-c">${card(e)}</div></div>`;
+  const card = (e) => { const n = inside(e); if (n) placed = true; return streamRow(e, n); };
+  const tlRow = (e, same = false) => `<div class="tl-row"><div class="tl-t">${same ? '' : `${clock(e.start)}${ampm(e.start)}`}</div><div class="tl-c">${card(e)}</div></div>`;
   return `<div class="tl">${groups.map((g) => {
     const lead = !placed && g.start > now ? nowRow() : '';
     if (g.items.length === 1) return lead + tlRow(g.items[0]);
-    return `${lead}<div class="ovl" aria-label="${g.items.length} overlapping">${g.items.map((e, i) => tlRow(e, i > 0 && e.start === g.items[i - 1].start)).join('')}</div>`;
+    return `${lead}<div class="ovl"><div class="ovl-h">${g.items.length} overlapping</div>${g.items.map((e, i) => tlRow(e, i > 0 && e.start === g.items[i - 1].start)).join('')}</div>`;
   }).join('')}${!placed ? nowRow() : ''}</div>`;
 }
 
@@ -717,27 +718,34 @@ function prepCard(fromDay, skip = new Set()) {
   }
   for (const i of S.items) if (i.type === 'thing' && i.date && !done(i) && i.date.slice(0, 10) > fromDay && i.date.slice(0, 10) <= lim && prepTasks(i.id).some((x) => !done(x))) cards.push({ e: i, key: null, start: i.date, ts: prepTasks(i.id) });
   return cards.sort((a, b) => a.start.localeCompare(b.start)).map((c) => `<div class="prep">
-      <div class="prep-h" data-id="${c.e.id}" ${c.key ? `data-occ="${c.key}"` : ''} data-act="edit"><span>${icon('bag', 17)}<b>${esc(c.e.title)}</b></span><span class="chip soon">${esc(fmtDate(c.start))}</span></div>
+      <div class="prep-h" data-id="${c.e.id}" ${c.key ? `data-occ="${c.key}"` : ''} data-act="edit"><b>Before ${esc(c.e.title)}</b>, ${esc(fmtDate(c.start))}</div>
       ${c.ts.map((x) => `<label class="pitem ${done(x) ? 'done' : ''}" data-id="${x.id}"><input type="checkbox" data-act="taskCheck" ${done(x) ? 'checked' : ''}><span>${esc(x.title)}</span></label>`).join('')}
     </div>`).join('');
 }
 
 const XL = '(min-width: 1600px)';
-// Desktop hero: what is happening now and what comes next. Nothing else competes with it.
+// Now and next, as two plain lines at the top of home. Each opens its event.
 function nowNext() {
   const now = localIso(new Date()), t = today();
   const run = (d) => mergeRuns(dayEntries(d).timed.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))).filter((e) => !e.done && !e.deadline);
   const todays = run(t);
   const cur = todays.filter((e) => e.start <= now && now < e.end);
-  const next = todays.find((e) => e.start > now) || run(addDays(t, 1))[0];
-  if (!cur.length && !next) return '';
+  const next = todays.find((e) => e.start > now);
   const attrs = (e) => entryAttrs(e.parts ? e.parts.find((p) => p.start <= now && now < p.end) || e.parts[0] : e);
-  const where = (e) => { const lb = e.loc ? leaveBy(e.start, e.loc) : null; return [shortPlace(e.loc), lb && e.start > now && `leave ${fmtTime(lb.slice(11, 16))}`].filter(Boolean).map(esc); };
-  const col = (e) => (e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area));
+  const at = (l) => fmtTime(l.slice(11, 16));
+  const place = (e) => (e.loc ? `, ${esc(shortPlace(e.loc))}` : '');
+  const leave = (e) => { const lb = e.loc ? leaveBy(e.start, e.loc) : null; return lb ? `, leave ${at(lb)}` : ''; };
   const c = cur[0];
-  const nowB = c ? `<div class="nn-b now" ${attrs(c)} style="--c:${col(c)}"><span class="nn-k">Now<em>until ${fmtTime(c.end.slice(11, 16))}${cur.length > 1 ? ` · ${cur.length - 1} more` : ''}</em></span><span class="nn-t">${esc(c.title)}</span><span class="nn-s">${where(c).join(' · ')}</span></div>` : '';
-  const nextB = next ? `<div class="nn-b" ${attrs(next)} style="--c:${col(next)}"><span class="nn-k">Next<em>${esc(relTime(next.start))}</em></span><span class="nn-t">${esc(next.title)}</span><span class="nn-s">${[next.start.slice(0, 10) !== t ? 'Tomorrow ' + timeRange(next.start, next.end) : timeRange(next.start, next.end), ...where(next)].join(' · ')}</span></div>` : '';
-  return `<div class="nn">${nowB}${nextB}</div>`;
+  const nowL = c
+    ? `<p class="nn-l" ${attrs(c)}><b>Now:</b> ${esc(c.title)}, until ${at(c.end)}${place(c)}${cur.length > 1 ? ` (and ${cur.length - 1} more)` : ''}</p>`
+    : '<p class="nn-l"><b>Now:</b> Nothing now</p>';
+  let nextL;
+  if (next) nextL = `<p class="nn-l" ${attrs(next)}><b>Next:</b> ${esc(next.title)} at ${at(next.start)} (${esc(relTime(next.start))})${place(next)}${leave(next)}</p>`;
+  else {
+    const tm = run(addDays(t, 1))[0];
+    nextL = `<p class="nn-l"${tm ? ` ${attrs(tm)}` : ''}><b>Next:</b> Nothing else today${tm ? `. Tomorrow: ${esc(tm.title)} at ${at(tm.start)}${place(tm)}` : ''}</p>`;
+  }
+  return `<div class="nn">${nowL}${nextL}</div>`;
 }
 function viewHome() {
   const d = S.day;
@@ -746,7 +754,8 @@ function viewHome() {
   const cur = !wide && S.view === 'overview' ? 'overview' : 'list';
   const viewSeg = wide ? '' : `<div class="vseg">${[['list', 'Day'], ['overview', 'Overview']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}</div>`;
   const errs = S.eventErrors.map((e) => `<p class="warn small">${esc(e)}</p>`).join('');
-  if (cur === 'overview') return `${weekBar()}${viewSeg}${overview(d)}${errs}`;
+  const nn = nowNext();
+  if (cur === 'overview') return `${nn}${weekBar()}${viewSeg}${overview(d)}${errs}`;
 
   const cat = wide ? 'all' : S.cat || 'all';
   const { timed, anytime, allday } = dayEntries(d);
@@ -757,7 +766,7 @@ function viewHome() {
   const an = anytime.filter((e) => keep(e.area) && !hung.has(e.it.id));
   const t = today();
   const overdue = d === t ? S.items.filter((i) => i.date && !i.rrule && i.date.slice(0, 10) < t && !done(i) && (i.type === 'task' || ['person', 'startup', 'project', 'interview', 'chat'].includes(fk(i))) && fk(i) !== 'shop' && keep(areaOf(i)) && !beforeTarget(i)).sort(sortDate) : [];
-  const someday = d === t && cat === 'all' ? S.items.filter((i) => i.type === 'task' && !i.form && !i.date && !done(i) && !beforeTarget(i) && !parentOf(i)) : [];
+  const someday = d === t && cat === 'all' ? S.items.filter((i) => i.type === 'task' && !i.form && !i.date && !done(i) && !beforeTarget(i) && !parentOf(i) && !hung.has(i.id)) : [];
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
   const pills = cat === 'all' && allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
   const sectionLink = cat !== 'all' ? `<a class="open-sec" href="#/${areaHref(cat)}">Open ${esc(areaLabel(cat))} ›</a>` : '';
@@ -773,12 +782,12 @@ function viewHome() {
   const dayHtml = `${dayTop}${taskHtml}${sectionLink}${errs}`;
   // Desktop: one focus. Now and next, then the day; today's tasks beside it; areas are a quiet list.
   if (wide) {
-    const main = `<div class="hw-day">${d === t ? nowNext() : ''}${pills}${body || `<p class="empty">Nothing ${d === t ? 'on the calendar today' : 'on this day'}</p>`}${errs}</div>`;
+    const main = `<div class="hw-day">${pills}${body || `<p class="empty">Nothing ${d === t ? 'on the calendar today' : 'on this day'}</p>`}${errs}</div>`;
     const tasks = taskHtml.trim() || `<section><h2>Due</h2>${empty('Nothing due.')}</section>`;
-    if (window.matchMedia(XL).matches) return `${weekBar()}<div class="home-wide cols3">${main}<div class="hw-tasks">${tasks}</div><aside class="hw-side">${overview(d, true, listed)}</aside></div>`;
-    return `${weekBar()}<div class="home-wide">${main}<aside class="hw-side"><div class="hw-tasks">${tasks}</div>${overview(d, true, listed)}</aside></div>`;
+    if (window.matchMedia(XL).matches) return `${nn}${weekBar()}<div class="home-wide cols3">${main}<div class="hw-tasks">${tasks}</div><aside class="hw-side">${overview(d, true, listed)}</aside></div>`;
+    return `${nn}${weekBar()}<div class="home-wide">${main}<aside class="hw-side"><div class="hw-tasks">${tasks}</div>${overview(d, true, listed)}</aside></div>`;
   }
-  return `${weekBar()}${viewSeg}${dayHtml}`;
+  return `${nn}${weekBar()}${viewSeg}${dayHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
 
@@ -816,7 +825,7 @@ function viewTasks() {
 }
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
-const ring = (frac, label, color) => `<div class="ring" ${color ? `style="--rc:${color}"` : ''}><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="rt"/>${frac > 0 ? `<circle cx="18" cy="18" r="15" class="rv" stroke-dasharray="${(Math.min(1, frac) * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/>` : ''}</svg><b>${label}</b></div>`;
+const ring = (frac, label) => `<b class="ring">${label}</b>`;
 function overview(d, compact = false, skip = new Set()) {
   const t = today();
   const lifts = of('lift');
@@ -835,8 +844,8 @@ function overview(d, compact = false, skip = new Set()) {
   const due = of('assignment').filter((a) => !done(a) && a.date && a.date.slice(0, 10) >= d && a.date.slice(0, 10) <= addDays(d, 7)).sort(sortDate);
   const { timed, anytime } = dayEntries(d);
   const count = timed.length + anytime.length;
-  const hero = d === t ? nextUp() : '';
-  const heroAlt = !hero ? `<div class="nextup" style="--c:var(--ink)"><span class="nu-k">${esc(fmtDate(d))}</span><span class="nu-t">${count ? `${count} thing${count > 1 ? 's' : ''}` : 'Nothing planned'}</span><span class="nu-s">${timed.length ? esc(timed.sort((a, b) => a.start.localeCompare(b.start))[0].title) + ' first' : ''}</span></div>` : '';
+  const hero = '';
+  const heroAlt = `<p class="ov-sum">${esc(fmtDate(d))}: ${count ? `${count} thing${count > 1 ? 's' : ''}` : 'nothing planned'}${timed.length ? ', ' + esc(timed.sort((a, b) => a.start.localeCompare(b.start))[0].title) + ' first' : ''}</p>`;
   const goals = of('goal').filter((x) => !done(x)).slice(0, 4);
   const goalStrip = goals.length ? `<a class="gstrip" href="#/goals">${goals.map((x) => { const p = goalProgress(x); return `<span class="gs"><span class="gs-t">${esc(x.title)}</span><span class="gbar"><span style="width:${p.pct}%"></span></span></span>`; }).join('')}</a>` : `<a class="gstrip empty-g" href="#/goals">Set goals ›</a>`;
   const cal = calToday(d);
@@ -888,27 +897,6 @@ function relTime(local) {
   if (mins < 60 * 24) return `in ${Math.floor(mins / 60)}h${mins % 60 ? ' ' + (mins % 60) + 'm' : ''}`;
   return fmtDate(local);
 }
-function nextUp() {
-  const now = localIso(new Date());
-  const t = today();
-  const cands = [];
-  for (const d of [t, addDays(t, 1)]) for (const e of dayEntries(d).timed) if (e.start > now && !e.done) cands.push(e);
-  cands.sort((a, b) => a.start.localeCompare(b.start));
-  const first = cands[0];
-  if (!first) return '';
-  let end = first.end > first.start ? first.end : addMinutes(first.start, 30);
-  const group = [];
-  for (const c of cands) if (c.start < end || c.start === first.start) { group.push(c); const ce = c.end > c.start ? c.end : addMinutes(c.start, 30); if (ce > end) end = ce; }
-  const col = (e) => (e.type === 'ext' && e.color ? e.color : colorOf(e.area));
-  const lb = (e) => { const l = e.loc ? leaveBy(e.start, e.loc) : null; return l ? ` · leave ${fmtTime(l.slice(11, 16))}` : ''; };
-  if (group.length === 1) {
-    return `<div class="nextup" ${entryAttrs(first)} style="--c:${col(first)}"><span class="nu-k">Next up · ${esc(relTime(first.start))}</span><span class="nu-t">${esc(first.title)}</span><span class="nu-s">${esc(fmtDate(first.start))}${first.loc ? ' · ' + esc(first.loc) : ''}${lb(first)}</span></div>`;
-  }
-  const same = group.every((g) => g.start === first.start);
-  return `<div class="nextup multi"><span class="nu-k">Next up · ${esc(relTime(first.start))} · ${group.length} ${same ? 'at once' : 'overlapping'}</span>
-    ${group.map((g) => `<div class="nu-item" ${entryAttrs(g)}><i style="background:${col(g)}"></i><span class="nu-it">${esc(g.title)}</span><span class="nu-is">${esc(fmtTime(g.start.slice(11, 16)))}${g.end > g.start ? '–' + esc(fmtTime(g.end.slice(11, 16))) : ''}${g.loc ? ' · ' + esc(g.loc) : ''}${lb(g)}</span></div>`).join('')}</div>`;
-}
-
 function viewCalendar() {
   const t = today();
   S.calMonth ||= S.day.slice(0, 7);
@@ -1538,7 +1526,7 @@ function viewEntry(id) {
   const ctl = f.check ? checkBtn(done(e)) : f.statuses ? `<select class="pill st-${esc(e.status)}" data-act="status" aria-label="Status">${f.statuses.map((x) => `<option ${x === e.status ? 'selected' : ''}>${x}</option>`).join('')}</select>` : '';
   const prog = tasks.length ? `<div class="eprog"><span class="gbar"><span style="width:${Math.round((fin.length / tasks.length) * 100)}%"></span></span><span>${fin.length}/${tasks.length} done${open[0]?.date ? ' · next ' + esc(fmtDate(open[0].date)) : ''}</span></div>` : '';
   const sched = e.type === 'task' && !e.rrule && !done(e) && fk(e) !== 'shop' ? `<button class="btn sm ghost" data-act="schedule" data-eid="${e.id}">Schedule it</button>` : '';
-  return `<div class="ehead" data-id="${e.id}"><div class="eh-top">${ctl}<span class="eh-k">${[e.date && esc(fmtDate(e.date)), e.rrule && esc(describeRule(e.rrule))].filter(Boolean).join(' · ') || esc(f.label)}</span>${sched}<button class="btn sm ghost" data-act="links" data-eid="${e.id}">Link</button><button class="btn sm ghost" data-act="edit">Edit</button></div>
+  return `<div class="ehead" data-id="${e.id}"><div class="eh-top">${ctl}<span class="eh-k">${[e.date && esc(fmtDate(e.date)), e.rrule && esc(describeRule(e.rrule))].filter(Boolean).join(' · ') || esc(f.label)}</span>${sched}<button class="btn sm ghost" data-act="links" data-eid="${e.id}">Attach</button><button class="btn sm ghost" data-act="edit">Edit</button></div>
       ${prog}
       ${(() => { const tt = sessTotals(e.id); return tt ? `<div class="eprog"><span class="gbar"><span style="width:${Math.min(100, Math.round((tt.actual / Math.max(1, tt.planned)) * 100))}%"></span></span><span>${minText(tt.actual)} worked of ${minText(tt.planned)} planned · ${tt.done}/${tt.n} sessions</span></div>` : ''; })()}
       ${fields ? `<div class="efields">${fields}</div>` : ''}
@@ -1582,7 +1570,7 @@ function lkRowsHtml() {
   const html = [...(many ? rows.slice(0, 7) : rows).map(({ l, o, lbl, occ }) => `<div class="lrow ${o.type === 'task' && done(o) ? 'done' : ''}" data-lid="${l.id}" data-tid="${o.id}">
       ${o.type === 'task' ? checkBtn(done(o), 'lkToggle') : `<span class="dot" style="background:${colorOf(areaOf(o))}"></span>`}
       <span class="lk">${esc(lbl)}</span><a class="lt" href="#/e/${o.id}" data-act="closeSheet">${esc(o.title)}</a>${occ ? `<span class="chip">${esc(occ)}</span>` : ''}
-      <button type="button" class="x" data-act="lkDel" aria-label="Remove link">×</button></div>`),
+      <button type="button" class="x" data-act="lkDel" aria-label="Remove">×</button></div>`),
     ...pend.filter((x) => x.o).map(({ i, o, lbl, p }) => `<div class="lrow" data-pi="${i}"><span class="dot"></span><span class="lk">${esc(lbl)}</span><span class="lt">${esc(o.title)}</span>${p.occ ? `<span class="chip">${esc(occLabel(o, p.occ))}</span>` : ''}<button type="button" class="x" data-act="lkDel" aria-label="Remove">×</button></div>`)];
   if (many) html.push(`<a class="lrow more" href="#/e/${lk.id}" data-act="closeSheet">${rows.length - 7} more</a>`);
   return html.join('');
@@ -1621,7 +1609,7 @@ function linkBox() {
   const x = lkX();
   return `<div class="lrows" id="lrows">${lkRowsHtml()}</div>
     <div class="lrel" role="radiogroup" aria-label="Relation">${LINK_PICK.map(([k, l]) => `<button type="button" class="qchip ${S.lk.rel === k ? 'on' : ''}" data-act="lkRel" data-k="${k}" role="radio" aria-checked="${S.lk.rel === k}">${l}</button>`).join('')}</div>
-    <input id="lq" class="lq" placeholder="${x.type === 'task' ? 'Find an event or entry' : 'Find, or type a new task'}" autocomplete="off" enterkeyhint="go" aria-label="Find an entry to link" value="${esc(S.lk.q)}">
+    <input id="lq" class="lq" placeholder="${x.type === 'task' ? 'Attach to…' : 'Attach a task…'}" autocomplete="off" enterkeyhint="go" aria-label="${x.type === 'task' ? 'Attach to' : 'Attach a task'}" value="${esc(S.lk.q)}">
     <div class="lres" id="lres">${lkResultsHtml()}</div>`;
 }
 const lkRedraw = (rows = true) => {
@@ -1805,12 +1793,12 @@ function openSheet(form, it = null, preset = {}, occKey = null) {
   const nLinks = it ? outLinks(it.id).filter((l) => l.id !== S.lk.hide).length + inLinks(it.id).filter((l) => l.type !== 'session-of').length : S.lk.pending.length;
   const leadHtml = f.prep && type !== 'task' && !ov ? `<label class="lead">Prep reminder<select name="_prep_lead">${PREP_LEAD.map(([v, l]) => `<option value="${v}" ${(d.prep_lead || 'night') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : '';
   const prep = type === 'log' ? '' : `<details class="block fold lbox" ${nLinks || (type === 'event' && !it) ? 'open' : ''}>
-      <summary class="block-h"><b>${icon('link', 16)} Links</b><span class="fold-n" id="lcount">${nLinks || ''}</span></summary>
+      <summary class="block-h"><b>Attached</b><span class="fold-n" id="lcount">${nLinks || ''}</span></summary>
       ${linkBox()}${leadHtml}
     </details>`;
   const sessList = it ? sessionsOf(it.id) : [];
   const sess = f.sessions && !ov ? `<details class="block fold" ${sessList.length ? 'open' : ''}>
-      <summary class="block-h"><b>${icon('clock', 16)} Work sessions</b>${(() => { const tt = it && sessTotals(it.id); return tt ? `<span class="fold-n">${minText(tt.actual)} of ${minText(tt.planned)}</span>` : ''; })()}<button type="button" class="linkish" data-act="sessAdd">+ Add</button></summary>
+      <summary class="block-h"><b>Work sessions</b>${(() => { const tt = it && sessTotals(it.id); return tt ? `<span class="fold-n">${minText(tt.actual)} of ${minText(tt.planned)}</span>` : ''; })()}<button type="button" class="linkish" data-act="sessAdd">+ Add</button></summary>
       <div id="sessions">${sessList.map(sessEditRow).join('')}</div>
     </details>` : '';
   // Turn a task into an event (or back), or give it a time block.
@@ -2221,8 +2209,7 @@ function render() {
   const dd = new Date(S.day + 'T12:00:00');
   $('#today-label').innerHTML = home || tab === 'calendar' ? `${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
   const label = tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
-  const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
-  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
+  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : esc(label);
   document.title = home ? 'Life' : `${label} · Life`;
   $('#cal-btn').classList.toggle('on', tab === 'calendar');
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
