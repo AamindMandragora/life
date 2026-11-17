@@ -8,7 +8,19 @@
   "vars": { "VAPID_SUBJECT": "https://life-v2.advayth.workers.dev" },
   "d1_databases": [
     { "binding": "DB", "database_name": "life-v2", "database_id": "7c97d2ab-eaf7-4eb4-a94f-93758a4a0484" }
-  ]
+  ],
+  // Production (worker "life"). Deploy with: npx wrangler deploy --env production
+  // Its database_id is filled in by migrate/cutover.sh after it creates the life-prod-v2 database.
+  "env": {
+    "production": {
+      "name": "life",
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "vars": { "VAPID_SUBJECT": "https://life.advayth.workers.dev" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "life-prod-v2", "database_id": "SET_BY_CUTOVER" }
+      ]
+    }
+  }
   // secrets (wrangler secret put): APP_TOKEN, FEED_TOKEN, MCP_TOKEN, PUSH_TOKEN, VAPID_JWK, SESSION_SECRET
   // optional: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, OWNER_GITHUB, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_GOOGLE, SIGNUP=open, CANVAS_ICS
 }
