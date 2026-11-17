@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Migrates a Life v1 database (a sqlite file made from `wrangler d1 export`) to the v2 schema.
-// Usage: node migrate/migrate.mjs <v1.db> <out.sql> [--ics <school.ics>] [--url https://life-v2...] [--feed-token X] [--keep-push]
+// Usage: node migrate/migrate.mjs <v1.db> <out.sql> [--ics <school.ics>] [--url https://life-v2...] [--feed-token X] [--keep-push] [--reuse <earlier-v2.sqlite>]
 // Output is a full SQL script (schema + data) for an empty v2 D1 database. IDs of v1 items are preserved.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,13 +24,24 @@ const settings = Object.fromEntries(q('SELECT key, value FROM settings').map((r)
 const byId = new Map(items.map((i) => [i.id, i]));
 
 const entries = [], links = [], report = {};
+// --reuse <v2.sqlite>: give generated entries (places, gym, class meetings, sessions...) the ids they had in an earlier
+// migration, matched by type/form/title/date, so two migrations of the same data can be diffed and merged.
+const reuse = new Map();
+const usedIds = new Set(items.map((i) => i.id));
+if (flag('reuse')) {
+  for (const r of JSON.parse(execFileSync('sqlite3', ['-json', flag('reuse'), 'SELECT id, type, form, title, date FROM entries'], { encoding: 'utf8' }) || '[]')) {
+    const k = `${r.type}|${r.form || ''}|${r.title}|${r.date || ''}`;
+    if (!usedIds.has(r.id) && !reuse.has(k)) reuse.set(k, r.id);
+  }
+}
+const reuseId = (e) => { const id = reuse.get(`${e.type}|${e.form || ''}|${e.title || '(untitled)'}|${e.date || ''}`); if (id && !usedIds.has(id)) { usedIds.add(id); return id; } return null; };
 const count = (k) => (report[k] = (report[k] || 0) + 1);
 function add(e) {
   const tags = [...new Set(e.tags || [])];
   const data = { ...(e.data || {}) };
   for (const k of Object.keys(data)) if (data[k] === null || data[k] === undefined || data[k] === '') delete data[k];
   entries.push({
-    id: e.id || randomUUID(), user_id: U, type: e.type, form: e.form || null, title: e.title || '(untitled)', status: e.status ?? null,
+    id: e.id || reuseId(e) || randomUUID(), user_id: U, type: e.type, form: e.form || null, title: e.title || '(untitled)', status: e.status ?? null,
     date: e.date || null, minutes: e.minutes != null && e.minutes !== '' ? Math.round(Number(e.minutes)) : null, rrule: e.rrule || null,
     notes: e.notes || null, data, created_at: e.created_at || NOW, updated_at: e.updated_at || NOW, tags,
   });
