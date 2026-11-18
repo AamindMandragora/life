@@ -381,9 +381,47 @@ function mapsUrl(p, dir = true) {
     ? `https://maps.apple.com/?${dir ? `${home?.address ? `saddr=${encodeURIComponent(home.address)}&` : ''}daddr=${q}&dirflg=${mode}` : `q=${q}`}`
     : `https://www.google.com/maps/${dir ? `dir/?api=1&${home?.address ? `origin=${encodeURIComponent(home.address)}&` : ''}destination=${q}&travelmode=${p.mode === 'bus' ? 'transit' : p.mode === 'drive' ? 'driving' : 'walking'}` : `search/?api=1&query=${q}`}`;
 }
+// Leave-by from the MTD planner (/api/v2/transit/plan): bus or walk from Home, cached per event start.
+// Until the planner answers (or for places without coordinates) the place's typed travel minutes are used.
+const TRIPS = (() => { try { return JSON.parse(localStorage.getItem('life-trips') || '{}'); } catch { return {}; } })();
+const tripBusy = new Set();
+let tripRender = null;
+function tripFor(start, loc) {
+  const p = placeFor(loc)?.data, home = placeOf('Home')?.data;
+  if (!p?.lat || !home?.lat || placeFor(loc)?.title === 'Home') return null;
+  const now = localIso(new Date());
+  if (start < now || start > addMinutes(now, 36 * 60)) return null;
+  const key = `${p.lat},${p.lon}|${start}`;
+  const hit = TRIPS[key];
+  const soon = start <= addMinutes(now, 75);
+  const fresh = hit && !hit.partial && (!soon || Date.now() - hit.at < 120000);
+  if (!fresh && !tripBusy.has(key)) {
+    tripBusy.add(key);
+    api(`v2/transit/plan?from=${home.lat},${home.lon}&to=${p.lat},${p.lon}&arrive=${start}&now=${now}`)
+      .then((r) => {
+        TRIPS[key] = { ...r, at: Date.now() };
+        for (const k in TRIPS) if (k.split('|')[1] < now) delete TRIPS[k];
+        try { localStorage.setItem('life-trips', JSON.stringify(TRIPS)); } catch {}
+        clearTimeout(tripRender); tripRender = setTimeout(() => render(), 300);
+      })
+      .catch(() => {})
+      .finally(() => setTimeout(() => tripBusy.delete(key), hit?.partial ? 20000 : 0));
+  }
+  return hit || null;
+}
 function leaveBy(start, loc) {
-  const p = placeOf(loc)?.data;
+  const t = tripFor(start, loc);
+  if (t?.leave) return t.leave;
+  const p = placeFor(loc)?.data;
   return p?.travel ? addMinutes(start, -Number(p.travel)) : null;
+}
+// "leave 9:38 (13 Silver 9:43, Springfield & Busey)" or "leave 9:24 (walk 36 min)".
+function leaveText(start, loc) {
+  const lb = leaveBy(start, loc);
+  if (!lb) return '';
+  const t = tripFor(start, loc);
+  const how = t?.mode === 'bus' ? ` (${t.route} ${fmtTime(t.depart.slice(11, 16))}${t.live ? ' live' : ''}, ${t.from})` : t?.mode === 'walk' ? ` (walk ${t.walk} min)` : '';
+  return `leave ${fmtTime(lb.slice(11, 16))}${how}`;
 }
 
 // ---------- rows ----------
@@ -537,6 +575,19 @@ function knownAbbrs() {
   abbrCache = { n: S.items.length, m: S.events.length, set };
   return set;
 }
+// The place a free-text location refers to: exact title, a title word ("1306 Everitt" -> Everitt), an alias, or its street address.
+function placeFor(loc) {
+  const s = String(loc || '').trim();
+  if (!s) return null;
+  const exact = placeOf(s);
+  if (exact) return exact;
+  const low = s.toLowerCase(), words = ` ${low.replace(/[^a-z0-9]+/g, ' ')} `;
+  return places().find((x) => {
+    const names = [x.title, ...(x.data?.aliases || [])].map((n) => n.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+    const a = String(x.data?.address || '').split(',')[0].trim().toLowerCase();
+    return names.some((t) => t.length >= 3 && words.includes(` ${t} `)) || (a.length > 5 && low.includes(a));
+  }) || null;
+}
 function shortPlace(loc) {
   const s = String(loc || '').trim();
   if (!s) return '';
@@ -545,11 +596,7 @@ function shortPlace(loc) {
   const first = s.split(',')[0].trim();
   const room = (first.replace(/\(.*?\)/g, '').match(/\b\d{3,4}[A-Za-z]?\b/) || [])[0] || '';
   const withRoom = (n) => (room && !n.includes(room) ? `${n} ${room}` : n);
-  const low = s.toLowerCase();
-  const p = places().find((x) => {
-    const t = x.title.trim().toLowerCase(), a = String(x.data?.address || '').split(',')[0].trim().toLowerCase();
-    return (t.length >= 3 && (` ${low} `).replace(/[^a-z0-9]+/g, ' ').includes(` ${t} `)) || (a.length > 5 && low.includes(a));
-  });
+  const p = placeFor(s);
   if (p) return withRoom(p.title);
   const paren = first.match(/\(([A-Z]{2,6})\)/);
   if (paren) return withRoom(paren[1]);
@@ -567,7 +614,7 @@ function streamRow0(e, att = {}) {
   const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : timeRange(e.start, e.end);
   const place = shortPlace(e.loc);
   const nowL = att.now ? '<b class="now-l">Now</b> · ' : '';
-  const metaOf = (extra = '') => `<div class="s">${nowL}<span class="when">${when}</span>${place ? ` · <span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? ' · closed then' : lb ? ` · leave ${fmtTime(lb.slice(11, 16))}` : ''}${extra}</div>`;
+  const metaOf = (extra = '') => `<div class="s">${nowL}<span class="when">${when}</span>${place ? ` · <span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? ' · closed then' : lb ? ` · ${esc(leaveText(e.start, e.loc))}` : ''}${extra}</div>`;
   const cls = `row ev-b${att.now ? ' now' : ''}${e.done ? ' done' : ''}`;
   const mid = (main, side = '') => `${att.top || ''}<div class="ev-m">${main}${att.during || ''}${side}</div>${att.bottom || ''}`;
   if (e.parts) {
@@ -734,7 +781,7 @@ function nowNext() {
   const attrs = (e) => entryAttrs(e.parts ? e.parts.find((p) => p.start <= now && now < p.end) || e.parts[0] : e);
   const at = (l) => fmtTime(l.slice(11, 16));
   const place = (e) => (e.loc ? `, ${esc(shortPlace(e.loc))}` : '');
-  const leave = (e) => { const lb = e.loc ? leaveBy(e.start, e.loc) : null; return lb ? `, leave ${at(lb)}` : ''; };
+  const leave = (e) => { const t = e.loc ? leaveText(e.start, e.loc) : ''; return t ? `, ${esc(t)}` : ''; };
   const c = cur[0];
   const nowL = c
     ? `<p class="nn-l" ${attrs(c)}><b>Now:</b> ${esc(c.title)}, until ${at(c.end)}${place(c)}${cur.length > 1 ? ` (and ${cur.length - 1} more)` : ''}</p>`
@@ -1442,7 +1489,7 @@ function viewPlaces() {
   const t = localIso(new Date());
   const sel = ps.find((p) => p.id === S.mapPlace) || ps.find((p) => p.data.lat);
   const map = sel?.data.lat ? `<div class="map"><iframe title="Map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${sel.data.lon - 0.012},${sel.data.lat - 0.007},${sel.data.lon + 0.012},${sel.data.lat + 0.007}&layer=mapnik&marker=${sel.data.lat},${sel.data.lon}"></iframe><span class="map-l">${esc(sel.title)}</span></div>` : '';
-  return `${map}<div class="list">${ps.map((pe) => {
+  return `${map}${busesNear()}<div class="list">${ps.map((pe) => {
     const p = P(pe);
     const o = openAt(p.name, t);
     const todayH = p.hours ? hoursText(p.hours[DOW[new Date().getDay()]]) : null;
@@ -1450,6 +1497,26 @@ function viewPlaces() {
       ${p.name !== 'Home' ? `<a class="btn sm" href="${mapsUrl(p)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm ghost" data-act="editPlace">Edit</button></div>`;
   }).join('')}</div>
   <button class="btn ghost wide" data-act="editPlace">+ Add place</button>`;
+}
+// Live departures at the stops nearest you (or Home if location is off).
+function busesNear() {
+  const b = S.buses;
+  const head = `<div class="row"><div class="main"><div class="t">Buses near ${b?.where || 'you'}</div>${b?.at ? `<div class="s">updated ${fmtTime(localIso(new Date(b.at)).slice(11, 16))}</div>` : ''}</div><button class="btn sm" data-act="busesNear">${b ? 'Refresh' : 'Show'}</button></div>`;
+  if (!b) return `<div class="list">${head}</div>`;
+  if (b.loading) return `<div class="list">${head}<p class="small muted">Loading…</p></div>`;
+  if (b.error) return `<div class="list">${head}<p class="small muted">${esc(b.error)}</p></div>`;
+  return `<div class="list">${head}${b.stops.map((st) => `<div class="row"><div class="main"><div class="t">${esc(st.name)}</div><div class="s">${st.walk} min walk${st.departures.length ? '' : ' · nothing soon'}</div>
+    ${st.departures.map((d) => `<div class="s"><span class="chip" style="background:${esc(d.color)};color:${esc(d.text)}">${esc(d.route.split(' ')[0])}</span> ${esc(d.headsign)} · ${d.mins <= 0 ? 'now' : d.mins + ' min'}${d.live ? '' : ' (sched.)'}</div>`).join('')}</div></div>`).join('')}</div>`;
+}
+async function loadBusesNear() {
+  S.buses = { loading: true }; render();
+  const home = placeOf('Home')?.data;
+  const pos = await new Promise((res) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { timeout: 8000, maximumAge: 60000 }) : res(null));
+  const at = pos ? { lat: pos.latitude, lon: pos.longitude, where: 'you' } : home?.lat ? { lat: home.lat, lon: home.lon, where: 'Home' } : null;
+  if (!at) { S.buses = { error: 'Location is off and Home has no coordinates.' }; return render(); }
+  try { S.buses = { stops: await api(`v2/transit/near?lat=${at.lat}&lon=${at.lon}&n=3`), where: at.where, at: Date.now() }; }
+  catch (e) { S.buses = { error: e.message, where: at.where }; }
+  render();
 }
 function openPlace(pe) {
   const p = pe ? P(pe) : { name: '', hours: null };
@@ -2418,6 +2485,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'editPlace') openPlace(it && fk(it) === 'place' ? it : null);
     else if (act === 'savePlace') await savePlace();
     else if (act === 'delPlace') { if (!confirm('Remove this place?')) return; await remove($('#pl-id').value); sheet.close(); render(); }
+    else if (act === 'busesNear') { e.preventDefault(); loadBusesNear(); }
     else if (act === 'mapPlace' && it) { e.preventDefault(); S.mapPlace = it.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     else if (act === 'editLift' && it) { S.day = it.date; location.hash = '#/gym/today'; }
     else if (act === 'unhide') { await saveSetting('hidden_events', (S.settings.hidden_events || []).filter((h) => h !== el.dataset.h)); S.evRange = null; openSettings(); render(); }

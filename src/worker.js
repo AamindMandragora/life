@@ -7,6 +7,7 @@ import { handleMcp } from './mcp.js';
 import { v2, json } from './api.js';
 import { legacy } from './legacy.js';
 import { syncCanvas } from './canvas.js';
+import { warmTransit } from './transit.js';
 import * as db from './db.js';
 import { apiUser, pushUser, pathUser, handleAuth, OWNER } from './auth.js';
 
@@ -36,6 +37,7 @@ async function cron(env, scheduledTime) {
   if (env.CANVAS_ICS && new Date(scheduledTime || Date.now()).getUTCMinutes() < 5) {
     await syncCanvas(env, OWNER, await db.getSettings(env, OWNER)).catch((e) => console.log('canvas', e));
   }
+  await warmTransit(env, OWNER).catch((e) => console.log('transit', e.message));
 }
 
 // Endpoints shared by /api and /api/v2: external calendar proxy, web push, Canvas sync.

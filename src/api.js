@@ -4,6 +4,7 @@ import { FORMS, TYPES, mergeForms, doneStatus, formKey, isTimed } from '../publi
 import { parseQuick } from '../public/quick.js';
 import { dayAgenda, calories } from './agenda.js';
 import { makeToken, sha256 } from './auth.js';
+import { transit } from './transit.js';
 import { prepDue } from '../public/model.js';
 
 export const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -48,6 +49,7 @@ export async function v2(req, env, url, uid) {
 
   if (!res) return json({ api: 'life', version: 2, docs: `${url.origin}/api.md`, sdk: `${url.origin}/sdk.js` });
   if (res === 'me') return json({ user: uid });
+  if (res === 'transit' && m === 'GET') return json(await transit(env, id, sp, await db.getSettings(env, uid)));
   if (res === 'all' && m === 'GET') {
     const all = await db.loadAll(env, uid);
     return json({ ...all, settings: publicSettings(all.settings), forms: mergeForms(all.settings.forms), user: uid });

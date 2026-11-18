@@ -75,3 +75,9 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL,
   PRIMARY KEY (user_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS transit_cache (   -- compacted MTD responses (stop list, stop schedules)
+  key TEXT PRIMARY KEY,
+  val TEXT NOT NULL,
+  expires INTEGER NOT NULL                    -- epoch ms
+);
