@@ -1,6 +1,7 @@
 import ICAL from '/vendor/ical.min.js';
 import { FORMS, DEFAULT_TAGS, LINK_TYPES, LINK_PICK, EVERY_DAYS, splitRef, occStart, prepDue, coveredBy, formKey, isDone, linkIndex, occurrences, expandRule, matchQuery, repeatsAfter, nextAfterDone, describeRule, parseRule, ruleString, calorieTargets, foodTotals, hasTag, tagTop, tagLeaf, normTag, isTimed } from '/model.js';
 import { parseQuick } from '/quick.js';
+import { Life } from '/sdk.js';
 import { FOLLOWUP, SHELF, DEFAULT_GYM, DEFAULT_TARGETS, PLAYBOOK, REMIND, PREP_LEAD } from '/data.js';
 
 // ---------- state ----------
@@ -512,9 +513,38 @@ function subline(it) {
   if (d.location && !['pantry', 'shop'].includes(k)) bits.push(d.location);
   if (k === 'friend') bits.push(d.last ? `talked ${daysBetween(d.last, today()) === 0 ? 'today' : daysBetween(d.last, today()) + 'd ago'}` : 'not logged yet');
   if (it.rrule || repeatsAfter(it)) bits.push(repeatText(it));
-  if (it.type === 'task' && !it.form && S.tab === 'home') { const a = areaOf(it); if (!['other', 'events'].includes(a)) bits.push(areaLabel(a)); }
   return bits.filter(Boolean).map(esc).join(' · ');
 }
+// Tags as small colored chips: the leaf name ("CS 374"), colored by its area. Skips what the row already says.
+function tagChips(it) {
+  const shown = new Set([parentOf(it, 'part-of')?.title, S.tab].filter(Boolean).map((x) => x.toLowerCase()));
+  const ts = (it.tags || []).filter((t) => !(it.tags || []).some((u) => u !== t && u.startsWith(t + '/')));
+  return ts.filter((t) => !shown.has(tagLeaf(t).toLowerCase()) && !shown.has(t.toLowerCase())).map((t) => `<a class="tagc" href="#/${areaHref(t)}" style="--c:${colorOf(tagTop(t))}">${esc(t.includes('/') ? tagLeaf(t) : areaLabel(t))}</a>`).join('');
+}
+// Tag picker for the edit sheet: chips you tap. Picking an area offers its sub-tags.
+function tagPicker(tags) {
+  return `<div class="tagpick" id="tagpick"><input type="hidden" name="_tags" value="${esc(tags.join(', '))}">${tagPickInner(tags)}</div>`;
+}
+function tagPickInner(tags) {
+  const known = [...new Set([...Object.keys(S.tags), ...S.items.flatMap((x) => x.tags || [])])];
+  const tops = HOME_AREAS.filter((a) => a !== 'goals');
+  const subs = known.filter((t) => t.includes('/') && tags.some((x) => x === tagTop(t) || x.startsWith(tagTop(t) + '/'))).sort();
+  const on = (t) => tags.includes(t);
+  const chip = (t, label) => `<button type="button" class="tp ${on(t) ? 'on' : ''}" data-act="tpToggle" data-t="${esc(t)}" style="--c:${colorOf(tagTop(t))}">${esc(label)}${on(t) ? ' ×' : ''}</button>`;
+  const extra = tags.filter((t) => !tops.includes(t) && !subs.includes(t));
+  return `<div class="tp-row">${tops.map((t) => chip(t, areaLabel(t))).join('')}</div>
+    ${subs.length || extra.length ? `<div class="tp-row sub">${[...subs, ...extra].map((t) => chip(t, t.includes('/') ? tagLeaf(t) : t)).join('')}</div>` : ''}
+    <input class="tp-in" placeholder="New tag, e.g. school/CS 374" list="taglist" autocomplete="off"><datalist id="taglist">${known.sort().map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
+}
+function tpSet(tags) {
+  const box = $('#tagpick');
+  if (!box) return;
+  const uniq = [...new Set(tags.map((t) => normTag(t)).filter(Boolean))];
+  box.querySelector('[name=_tags]').value = uniq.join(', ');
+  box.querySelectorAll(':scope > :not([name=_tags])').forEach((n) => n.remove());
+  box.insertAdjacentHTML('beforeend', tagPickInner(uniq));
+}
+const tpGet = () => ($('#tagpick [name=_tags]')?.value || '').split(',').map((x) => x.trim()).filter(Boolean);
 const noteLine = (it) => (notesOf(it) ? `<div class="note">${esc(String(notesOf(it)).split('\n')[0].slice(0, 110))}</div>` : '');
 // Open tasks related to a thing (a person's "DM ..." tasks), soonest first.
 const relatedTasks = (id) => inLinks(id, 'about').map((l) => byId(l.from_id)).filter((x) => x && x.type === 'task' && !done(x)).sort(sortDate);
@@ -538,7 +568,7 @@ function row(it, { showKind = false, extra = '' } = {}) {
     rel[0] && `<span class="chip ${rel[0].date && rel[0].date.slice(0, 10) <= today() ? 'soon' : ''}">${esc(rel[0].title.endsWith(' ' + it.title) ? rel[0].title.slice(0, -it.title.length - 1) : rel[0].title)}${rel[0].date ? ' ' + esc(fmtDate(rel[0].date)) : ''}</span>`,
     extra,
   ].filter(Boolean).join(' ');
-  const sub = [showKind ? `<span class="kind">${esc(f.label)}</span>` : '', dateChip(it), subline(it), prog].filter(Boolean).join(' ');
+  const sub = [showKind ? `<span class="kind">${esc(f.label)}</span>` : '', dateChip(it), subline(it), prog, tagChips(it)].filter(Boolean).join(' ');
   const fbtn = fk(it) === 'friend' ? `<button class="btn sm ghost" data-act="checkin" data-type="text">Checked in</button>` : '';
   const page = it.type === 'thing' && ['project', 'course', 'person', 'startup', 'thing'].includes(fk(it));
   const drag = it.date && !it.rrule && it.type !== 'log' ? `data-drag="item:${it.id}"` : '';
@@ -552,7 +582,7 @@ const section = (title, body, extra = '') => (body ? `<section><h2>${title}${ext
 const list = (items, o) => (items.length ? `<div class="list">${items.map((i) => row(i, o)).join('')}</div>` : '');
 const empty = (msg) => `<p class="muted empty">${msg}</p>`;
 function subtabs(tabs) {
-  if (TREE[S.tab]) tabs = TREE[S.tab].map(([k, l]) => [k, l]);
+  if (TREE[S.tab]) return '';
   return `<div class="seg">${tabs.map(([k, l]) => `<a href="#/${S.tab}/${k}" class="${S.sub === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 }
 
@@ -1760,7 +1790,8 @@ function fades(root = document) {
 }
 document.addEventListener('scroll', (e) => { if (e.target.matches?.(SCROLLERS)) fade(e.target); }, true);
 document.addEventListener('input', (e) => { if (e.target.tagName === 'TEXTAREA' && sheet.contains(e.target)) grow(e.target); });
-sheetForm.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { const b = sheetForm.querySelector('.sheet-f button[value="save"]'); if (b) { e.preventDefault(); b.click(); } } });
+sheetForm.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.classList?.contains('tp-in')) { e.preventDefault(); const v = e.target.value.trim(); if (v) tpSet([...tpGet(), v]); setTimeout(() => $('#tagpick .tp-in')?.focus(), 0); return; } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { const b = sheetForm.querySelector('.sheet-f button[value="save"]'); if (b) { e.preventDefault(); b.click(); } } });
 sheetForm.addEventListener('toggle', (e) => { if (e.target.open) e.target.querySelectorAll('textarea').forEach(grow); }, true);
 function sessEditRow(s) {
   const mins = [30, 45, 60, 90, 120, 180];
@@ -1842,6 +1873,7 @@ function openSheet(form, it = null, preset = {}, occKey = null) {
     (type === 'event' || type === 'task') && '<button type="button" class="btn sm ghost" data-act="asTemplate">Save as template</button>',
   ].filter(Boolean).join('') : '';
   const linksHtml = acts ? `<div class="acts">${acts}</div>` : '';
+  const repeatBlock = !ov && ((type === 'event' && (f.recur || it?.rrule)) || (type === 'task' && !f.noDate)) ? repeatHtml(it?.rrule || preset.rrule, date, repeatsAfter(it || preset), type === 'task') : '';
   const knownTags = [...new Set([...Object.keys(S.tags), ...S.items.flatMap((x) => x.tags || [])])].sort();
   const tagsVal = (it ? it.tags : preset.tags || f.tags || []).join(', ');
   const timeInputs = f.dateOnly ? '<span></span>' : `<label>Time <span class="muted">(optional)</span><input type="time" name="_time" value="${date.slice(11, 16)}"></label>`;
@@ -1859,15 +1891,12 @@ function openSheet(form, it = null, preset = {}, occKey = null) {
     ${dateRow}
     ${f.noDate ? '' : `<div class="qd">${[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['+1', '+1 day'], ['+7', '+1 week']].map(([v, l]) => `<button type="button" class="qchip" data-act="qd" data-v="${v}">${l}</button>`).join('')}${f.dateOnly ? '' : [['-30', '−30m'], ['+30', '+30m'], ['+60', '+1h']].map(([v, l]) => `<button type="button" class="qchip" data-act="qt" data-v="${v}">${l}</button>`).join('')}<button type="button" class="qchip" data-act="qd" data-v="clear">No date</button></div>`}
     ${topHtml}
-    ${!ov && ((type === 'event' && (f.recur || it?.rrule)) || (type === 'task' && !f.noDate)) ? repeatHtml(it?.rrule || preset.rrule, date, repeatsAfter(it || preset), type === 'task') : ''}
     ${primaryHtml}
     ${(() => { const pl = placeOf(d.location); if (!pl || pl.title === 'Home') return ''; const o = date.length > 10 ? openAt(pl.title, date) : null; return `<div class="placeline">${o === false ? '<span class="chip late">closed then</span>' : o ? '<span class="chip ok">open then</span>' : ''}<a class="btn sm ghost" href="${mapsUrl(P(pl))}" target="_blank" rel="noopener">Directions to ${esc(pl.title)}</a></div>`; })()}
     <label>Notes<textarea name="_notes" rows="2">${esc(ov?.notes ?? (it?.notes || preset.notes || ''))}</textarea></label>
     ${prep}
-    ${sess}
-    <label>Tags<input name="_tags" value="${esc(tagsVal)}" list="taglist" placeholder="school/CS 374, projects" autocomplete="off"><datalist id="taglist">${knownTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist></label>
-    ${taskLen || moreFields.length || remind ? `<details class="more"><summary>More details</summary>${taskLen}${moreFields.map((x) => fieldHtml(x, fieldVal(x[0]))).join('')}${remind}</details>` : ''}
-    ${linksHtml}
+    <div class="field-l">Tags</div>${tagPicker(it ? it.tags : preset.tags || f.tags || [])}
+    ${taskLen || moreFields.length || remind || repeatBlock || sess || linksHtml ? `<details class="more"><summary>More</summary>${taskLen}${repeatBlock}${moreFields.map((x) => fieldHtml(x, fieldVal(x[0]))).join('')}${remind}${sess}${linksHtml}</details>` : ''}
     <div class="sheet-f">
       ${it ? '<button value="delete" class="btn ghost danger" formnovalidate>Delete</button>' : '<span></span>'}
       <button value="save" class="btn">Save</button>
@@ -2260,20 +2289,81 @@ function pageSummary(a, k) {
   }
   return '';
 }
+// Widgets: modules in /widgets/ built on the public SDK (see widgets/kit.js). Listed per area, in order.
+const AREA_WIDGETS = {
+  gym: ['gym-week', 'gym-weight'],
+  food: ['food-week', 'food-cooked'],
+  jobs: ['jobs-funnel'],
+  school: ['school-load'],
+  projects: ['projects-progress'],
+  social: ['social-touch'],
+};
+const widgetMods = {};
+const widgetState = {};
+function widgetCtx(id) {
+  return {
+    life: new Life({ token: TOKEN || undefined }),
+    items: S.items, of, byId, today, addDays, weekStart, colorOf, esc, fmtDate, targets,
+    state: (widgetState[id] ||= {}),
+    toast: (m) => toast(m),
+    refresh: async () => { await refresh(); },
+    app: {
+      pantryFor: (ing) => { const n = norm(ing.replace(/\?$/, '')); return of('pantry').find((p) => p.status === 'in' && (norm(p.title).includes(n) || n.includes(norm(p.title)))) || null; },
+      logFood: (o) => logFood(o),
+      planned: (id) => !unplanned(byId(id)),
+      childTasks: (id) => childrenOf(id).filter((x) => x.type === 'task'),
+      checkin: async (fid, type) => { const f = byId(fid); const c = checkinOf(f); await patch(f.id, { data: { last: today(), log: [...(f.data.log || []), { d: today(), t: type }].slice(-120) } }); if (c) await patch(c.id, { date: nextAfterDone(c, today()), data: { last: today(), log: [...(c.data.log || []), { d: today() }].slice(-120) } }); toast(`Checked in with ${f.title}`); },
+    },
+  };
+}
+function mountWidgets(root) {
+  for (const el of root.querySelectorAll('[data-widget]')) {
+    const id = el.dataset.widget;
+    const body = el.querySelector('.wg-b');
+    const run = (m) => { el.querySelector('.wg-h b').textContent = m.meta?.title || id; try { m.render(body, widgetCtx(id)); } catch (e) { body.innerHTML = `<p class="warn small">${esc(e.message)}</p>`; } };
+    if (widgetMods[id]) run(widgetMods[id]);
+    else if (!widgetMods['_' + id]) widgetMods['_' + id] = import(`/widgets/${id}.js`).then((m) => { widgetMods[id] = m; mountWidgets(view); }).catch((e) => { body.innerHTML = `<p class="warn small">Widget ${esc(id)} failed: ${esc(e.message)}</p>`; });
+  }
+}
+// The headline of an area page: the one thing that matters there right now.
+function areaHero(a) {
+  const t = today();
+  const H = (big, sub = '', acts = '') => ({ big, sub, acts });
+  switch (a) {
+    case 'gym': {
+      const ses = sessionFor(t), g = gymOn(t), done1 = of('lift').some((l) => l.date === t);
+      if (done1) return H('Done for today.', 'Logged ' + of('lift').filter((l) => l.date === t).map((l) => l.title).join(', '));
+      if (g && ses) return H(`${sesName(ses)} day.`, `${sesAbout(ses)}${g.time ? ' · ' + fmtTime(g.time) : ''}${g.place ? ' at ' + g.place : ''}`);
+      return H('Rest day.', 'Recovery counts. A walk from home keeps the streak going.');
+    }
+    case 'food': { const c = calToday(t); return H(`${Math.max(0, c.target - c.kcal).toLocaleString()} kcal left.`, `${c.protein} of ${c.ptarget} g protein · ${of('meal').filter((m) => !mealStatus(m).missing.length).length} recipes you can make now`); }
+    case 'jobs': {
+      const up = [...of('interview'), ...of('chat')].filter((e) => !done(e) && e.date >= t).sort(sortDate)[0];
+      return up ? H(`${up.title}.`, `${fmtDate(up.date)}${prepTasks(up.id).filter((x) => !done(x)).length ? ' · prep still open' : ''}`, `<button class="btn" data-act="edit" data-id="${up.id}">Open</button>`) : H('Nothing booked.', `${of('person').filter((p) => !done(p)).length} people in progress · one DM a day`);
+    }
+    case 'school': { const open = of('assignment').filter((x) => !done(x) && x.date); const d = open.filter((x) => x.date.slice(0, 10) >= t && x.date.slice(0, 10) <= addDays(t, 7)).sort(sortDate); const late = open.filter((x) => x.date.slice(0, 10) < t).length; return H(`${d.length} due this week.`, [d[0] ? `Next: ${d[0].title}, ${fmtDate(d[0].date)}` : 'Nothing else due.', late && `${late} overdue`].filter(Boolean).join(' · '), late || d.some(unplanned) ? '<button class="btn" data-act="triage">Plan them</button>' : ''); }
+    case 'projects': { const p = of('project').filter((x) => x.status === 'active'); const nx = areaTasks('projects').sort(sortDate)[0]; return H(`${p.length} active.`, nx ? `Next: ${nx.title}${nx.date ? ', ' + fmtDate(nx.date) : ''}` : 'No open tasks.'); }
+    case 'social': { const due = of('friend').filter((f) => nextCheckin(f) && nextCheckin(f).slice(0, 10) <= t); return H(due.length ? `${due.length} to check in with.` : 'All caught up.', due.map((f) => f.title).slice(0, 3).join(', ')); }
+  }
+  return H(areaLabel(a));
+}
 function areaHome(a) {
-  const tiles = overview(today(), true);
-  const widget = tiles[a] ? tiles[a].replace(/^<a class="bx" href="[^"]*">/, '<div class="bx">').replace(/<\/a>$/, '</div>') : '';
+  const hero = areaHero(a);
   const pages = TREE[a] || [];
   const groups = ['tasks', 'info', 'widget'].map((kind) => {
     const ps = pages.filter((p) => p[2] === kind);
     if (!ps.length) return '';
-    return `<section class="tree-g"><h2 class="serif-h">${KIND_LABEL[kind]}</h2><div class="tree">${ps.map(([k, label]) => `<a class="leaf" href="#/${a}/${k}"><span class="leaf-t">${esc(label)}</span><span class="leaf-s">${esc(pageSummary(a, k))}</span><span class="leaf-go">›</span></a>`).join('')}</div></section>`;
+    return `<div class="tree-g"><p class="tree-k">${KIND_LABEL[kind]}</p>${ps.map(([k, label]) => `<a class="leaf" href="#/${a}/${k}"><span class="leaf-t">${esc(label)}</span><span class="leaf-s">${esc(pageSummary(a, k))}</span><span class="leaf-go">›</span></a>`).join('')}</div>`;
   }).join('');
-  const open = areaTasks(a).sort(sortDate).slice(0, 6);
-  return `<div class="area-home">
-    ${widget ? `<div class="ah-widget">${widget}</div>` : ''}
-    ${open.length ? `<section><h2 class="serif-h">Open tasks <a class="h-link" href="#/tasks">All ›</a></h2>${taskList(open)}</section>` : ''}
-    ${groups}
+  const open = areaTasks(a).sort(sortDate).slice(0, 5);
+  const ws = (AREA_WIDGETS[a] || []).map((id) => `<section class="wg" data-widget="${id}"><div class="wg-h"><b>${esc(id)}</b></div><div class="wg-b"></div></section>`).join('');
+  return `<div class="area-home" style="--wc:${colorOf(a)}">
+    <div class="ah-hero"><h2 class="ah-big">${esc(hero.big)}</h2>${hero.sub ? `<p class="ah-sub">${esc(hero.sub)}</p>` : ''}${hero.acts ? `<div class="ah-acts">${hero.acts}</div>` : ''}</div>
+    <div class="ah-grid">
+      <div class="ah-main">${ws ? `<div class="wgrid">${ws}</div>` : ''}
+        ${open.length ? `<section><h2 class="serif-h">Open tasks <a class="h-link" href="#/tasks">All ›</a></h2>${taskList(open)}</section>` : ''}</div>
+      <nav class="ah-tree">${groups}</nav>
+    </div>
   </div>`;
 }
 // Pages that exist only in the tree (no old sub-tab of their own).
@@ -2449,9 +2539,10 @@ function render() {
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
   const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
-  const treePage = TREE[tab] && !sub ? areaHome(tab) : tab === 'projects' && sub === 'tasks' || tab === 'social' && sub === 'tasks' ? `${subtabs(TREE[tab].map(([k, l]) => [k, l]))}${areaTaskPage(tab)}` : null;
+  const treePage = TREE[tab] && !sub ? areaHome(tab) : tab === 'projects' && sub === 'tasks' || tab === 'social' && sub === 'tasks' ? areaTaskPage(tab) : null;
   view.innerHTML = (treePage && !sub ? '' : nav) + (treePage ?? (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]()));
   fades(view);
+  mountWidgets(view);
 }
 function fabForm() {
   const map = {
@@ -2592,9 +2683,10 @@ document.addEventListener('click', async (e) => {
     }
     else if (act === 'wkShift') { S.day = addDays(S.day || today(), Number(el.dataset.n)); render(); }
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
+    else if (act === 'tpToggle') { e.preventDefault(); const t = el.dataset.t, cur = tpGet(); tpSet(cur.includes(t) ? cur.filter((x) => x !== t && !x.startsWith(t + '/')) : [...cur.filter((x) => !t.startsWith(x + '/')), t]); }
     else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
     else if (act === 'calAdd') { openPicker({ date: el.dataset.d }); }
-    else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; render(); }
+    else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'home' && S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
     else if (act === 'triageEnd') { S.triage = null; render(); }
     else if (act === 'triageKey') { await triageKey(el.dataset.k); }
     else if (act === 'schedOne' && it) { S.triage = { q: [it.id], i: 0 }; if (S.tab !== 'home' && S.tab !== 'tasks') location.hash = '#/tasks'; else { S.view = 'tasks'; render(); } }
