@@ -2096,7 +2096,7 @@ const taskList = (xs) => `<div class="list">${xs.map(taskRow).join('')}</div>`;
 function taskGroups() {
   const t = today(), wk = addDays(t, 7);
   const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i));
-  const due = (i) => i.date?.slice(0, 10) || null;
+  const due = (i) => (i.rrule ? nextOcc(i)?.start : i.date)?.slice(0, 10) || null;
   const g = { overdue: [], today: [], risk: [], soon: [], later: [], someday: [] };
   for (const i of all) {
     const d = due(i);
@@ -2107,7 +2107,8 @@ function taskGroups() {
     else if (d <= wk) g.soon.push(i);
     else g.later.push(i);
   }
-  for (const k in g) g[k].sort(sortDate);
+  const key = (i) => (i.rrule ? nextOcc(i)?.start : i.date) || '9999';
+  for (const k in g) g[k].sort((a, b) => key(a).localeCompare(key(b)));
   return g;
 }
 const triageQueue = () => { const g = taskGroups(); return [...g.overdue, ...g.today.filter(unplanned), ...g.risk].map((i) => i.id); };
