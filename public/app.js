@@ -5,7 +5,7 @@ import { FOLLOWUP, SHELF, DEFAULT_GYM, DEFAULT_TARGETS, PLAYBOOK, REMIND, PREP_L
 
 // ---------- state ----------
 const S = { items: [], links: [], tags: {}, forms: FORMS, settings: {}, events: [], eventErrors: [], tab: 'home', sub: null, ics: [], evRange: null, day: null, view: 'list', cat: 'all', calMonth: null, L: linkIndex([]) };
-try { S.view = localStorage.getItem('life-view') || 'list'; } catch { S.view = 'list'; }
+try { S.view = localStorage.getItem('life-view') || 'day'; } catch { S.view = 'day'; }
 let TOKEN = null;
 try { TOKEN = localStorage.getItem('life-token'); } catch {}
 const hashTok = new URLSearchParams(location.hash.split('?')[1] || '').get('token');
@@ -503,6 +503,7 @@ const section = (title, body, extra = '') => (body ? `<section><h2>${title}${ext
 const list = (items, o) => (items.length ? `<div class="list">${items.map((i) => row(i, o)).join('')}</div>` : '');
 const empty = (msg) => `<p class="muted empty">${msg}</p>`;
 function subtabs(tabs) {
+  if (TREE[S.tab]) tabs = TREE[S.tab].map(([k, l]) => [k, l]);
   return `<div class="seg">${tabs.map(([k, l]) => `<a href="#/${S.tab}/${k}" class="${S.sub === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 }
 
@@ -715,33 +716,17 @@ function viewHome() {
   const d = S.day;
   ensureEvents(addDays(weekStart(d), -1), addDays(weekStart(d), 15));
   const wide = window.matchMedia('(min-width: 720px)').matches;
-  const cur = !wide && S.view === 'overview' ? 'overview' : 'list';
-  const viewSeg = wide ? '' : `<div class="vseg">${[['list', 'Day'], ['overview', 'Overview']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const cur = S.view === 'tasks' ? 'tasks' : 'day';
+  const seg = wide ? '' : `<div class="vseg">${[['day', 'Day'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}</div>`;
   const errs = S.eventErrors.map((e) => `<p class="warn small">${esc(e)}</p>`).join('');
-  if (cur === 'overview') return `${weekBar()}${viewSeg}${overview(d)}${errs}`;
-
-  const cat = S.cat || 'all';
-  const { timed, anytime, allday } = dayEntries(d);
-  const keep = (a) => cat === 'all' || a === cat;
-  const tm = timed.filter((e) => keep(e.area));
-  const an = anytime.filter((e) => keep(e.area));
+  const { timed, allday } = dayEntries(d);
   const t = today();
-  const overdue = d === t ? S.items.filter((i) => i.date && !i.rrule && i.date.slice(0, 10) < t && !done(i) && (i.type === 'task' || ['person', 'startup', 'project', 'interview', 'chat'].includes(fk(i))) && fk(i) !== 'shop' && keep(areaOf(i)) && !beforeTarget(i)).sort(sortDate) : [];
-  const someday = d === t && cat === 'all' ? S.items.filter((i) => i.type === 'task' && !i.form && !i.date && !done(i) && !beforeTarget(i) && !parentOf(i)) : [];
-  const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
-  const pills = cat === 'all' && allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
-  const sectionLink = cat !== 'all' ? `<a class="open-sec" href="#/${areaHref(cat)}">Open ${esc(areaLabel(cat))} ›</a>` : '';
-  const prep = cat === 'all' ? prepCard(d) : '';
-  const body = stream(tm);
-  const dayHtml = `${cats}${pills}${wide ? '' : prep}
-    ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}
-    ${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
-    ${section('Due', anRows(an.filter((x) => x.it.type === 'task')), ` <a class="h-link" href="#/tasks">All tasks ›</a>`)}
-    ${section('Anytime', anRows(an.filter((x) => x.it.type !== 'task')))}
-    ${section('Someday', list(someday))}
-    ${sectionLink}${errs}`;
-  if (wide) return `${weekBar()}<div class="home-wide"><div class="hw-day">${dayHtml}</div><aside class="hw-side">${overview(d)}</aside></div>`;
-  return `${weekBar()}${viewSeg}${dayHtml}`;
+  const pills = allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
+  const hero = d === t ? nextUp() : '';
+  const dayHtml = `${hero}${pills}${stream(timed) || `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`}${errs}`;
+  const tasksHtml = tasksPanel(false);
+  if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day</h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
+  return `${weekBar()}${homeTiles()}${seg}${cur === 'day' ? dayHtml : tasksHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
 
@@ -777,7 +762,7 @@ function viewTasks() {
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
 const ring = (frac, label, color) => `<div class="ring" ${color ? `style="--rc:${color}"` : ''}><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="rt"/>${frac > 0 ? `<circle cx="18" cy="18" r="15" class="rv" stroke-dasharray="${(Math.min(1, frac) * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/>` : ''}</svg><b>${label}</b></div>`;
-function overview(d) {
+function overview(d, onlyTiles = false) {
   const t = today();
   const lifts = of('lift');
   const logged = lifts.some((l) => l.date === d);
@@ -817,6 +802,7 @@ function overview(d) {
     return `<a class="bx" href="#/${areaHref(a.key)}"><span class="bk"><i style="background:${colorOf(a.key)}"></i>${esc(a.label)}</span><span class="bv">${open} open</span><span class="bs">${up} event${up === 1 ? '' : 's'} this week</span></a>`;
   });
   const order = areaList().map((a) => tiles[a.key]).filter(Boolean);
+  if (onlyTiles) return tiles;
   return `${hero || heroAlt}
     ${goalStrip}
     <div class="bento">${[...order, ...custom].join('')}</div>
@@ -1010,7 +996,7 @@ function viewGym() {
     const forced = S.forceSession || (loggedLift && !gd ? loggedLift.data.session : null);
     const sess = forced || sessionFor(t) || nextSession();
     let card;
-    if (gd || g.order.includes(forced)) {
+    if (gd || [...g.order, ...(g.extra || [])].includes(forced)) {
       const exs = g.sessions[sess] || [];
       const doneLift = logToday.find((l) => l.data.session === sess);
       card = `<section><h2>${esc(sesName(sess))} <span class="muted">· ${esc(sesAbout(sess))}</span>${doneLift ? ' <span class="ok">logged</span>' : ''}</h2>
@@ -1027,7 +1013,7 @@ function viewGym() {
         <input name="_notes" placeholder="Notes (how it felt, what to change)" value="${esc(doneLift?.notes || '')}">
         <button class="btn wide">${doneLift ? 'Update log' : 'Log workout'}</button></form></section>`;
     } else {
-      card = `<section class="callout"><b>Rest day</b><p>Recovery is when you actually get stronger. Walk around campus, hit your steps, prep food for the week if you haven't.</p></section>`;
+      card = `<section class="callout"><b>Rest day</b><p>Recovery is when you actually get stronger. Walk around campus, hit your steps, prep food for the week if you haven't.</p>${(g.extra || []).map((k) => `<button class="btn sm" data-act="force" data-s="${k}">${esc(sesName(k))} · ${esc(sesAbout(k))}</button>`).join(' ')}</section>`;
     }
     const firstTime = !of('lift').some((l) => l.data.session === sess);
     const intro = firstTime && g.intro ? `<section class="callout"><b>First ${esc(sesName(sess).toLowerCase())} day: baseline.</b>
@@ -1043,7 +1029,7 @@ function viewGym() {
     const gymPlaces = places().filter((p) => p.title !== 'Home' && !p.data.store);
     const gymCtl = `<div class="gymctl">${skipped ? `<span>Skipped ${esc(fmtDate(t))}</span><button class="btn sm ghost" data-act="gymReset">Undo</button>` : `<input id="gm-time" type="time" value="${esc(gd?.time || '17:00')}" aria-label="Time"><select id="gm-place" aria-label="Place">${gymPlaces.map((p) => `<option ${p.title === (gd?.place || gymEventFor(t)?.data.location) ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select><button class="btn sm" data-act="gymMove">${gd ? 'Move' : 'Add'}</button>${gd ? `<button class="btn sm ghost" data-act="gymSkip">Skip</button>` : ''}${gd?.moved || (gd && !gd.o.recurring) ? `<button class="btn sm ghost" data-act="gymReset">Reset</button>` : ''}`}</div>`;
     return `${tabs}<div class="week">${strip}</div>${gymCtl}${intro}${card}
-      <p class="small muted center">Switch: ${g.order.map((k) => `<a href="#" data-act="force" data-s="${k}">${esc(sesName(k))}</a>`).join(' · ')}</p>`;
+      <p class="small muted center">Switch: ${[...g.order, ...(g.extra || [])].map((k) => `<a href="#" data-act="force" data-s="${k}">${esc(sesName(k))}</a>`).join(' · ')}</p>`;
   }
 
   if (S.sub === 'body') {
@@ -1068,7 +1054,7 @@ function viewGym() {
       <section><h2>Schedule</h2><div class="list">${evs.map((e) => `<div class="row" data-id="${e.id}"><span class="dot" style="background:var(--gym)"></span><div class="main" data-act="edit"><div class="t">${esc(describeRule(e.rrule))}</div><div class="s">${esc(fmtTime(e.date.slice(11, 16)))} · ${esc(e.minutes || 55)} min${e.data.location ? ' · ' + esc(e.data.location) : ''}</div></div></div>`).join('')}</div>
         <button class="btn ghost wide" data-act="newGym">+ Add gym time</button></section>
       <section><h2>How this works</h2><ul class="rules">${(g.rules || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul></section>
-      ${g.order.map((s) => `<section><h2>${esc(sesName(s))} <span class="muted">· ${esc(sesAbout(s))}</span></h2><div class="list">${g.sessions[s].map((e) => `<div class="row"><div class="main" data-act="exercise" data-name="${esc(e.name)}"><div class="t">${esc(e.name)} <span class="muted">${esc(e.sets)}</span></div><div class="s">${esc(e.cue)}</div></div><span class="vchip">${icon('play', 12)}</span></div>`).join('')}</div></section>`).join('')}
+      ${[...g.order, ...(g.extra || [])].map((s) => `<section><h2>${esc(sesName(s))} <span class="muted">· ${esc(sesAbout(s))}</span></h2><div class="list">${g.sessions[s].map((e) => `<div class="row"><div class="main" data-act="exercise" data-name="${esc(e.name)}"><div class="t">${esc(e.name)} <span class="muted">${esc(e.sets)}</span></div><div class="s">${esc(e.cue)}</div></div><span class="vchip">${icon('play', 12)}</span></div>`).join('')}</div></section>`).join('')}
       ${g.cardio ? `<section><h2>Cardio</h2><p>${esc(g.cardio)}</p></section>` : ''}
       ${planEntry() ? `<p class="small center"><a href="#" data-act="editId" data-eid="${planEntry().id}">Plan notes</a></p>` : ''}`;
   }
@@ -1280,6 +1266,7 @@ function viewSchool() {
 
 // ---------- projects ----------
 function viewProjects() {
+  const tabsP = subtabs([]);
   const ps = of('project').sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || sortDate(a, b));
   const card = (p) => {
     const kids = childrenOf(p.id).filter((x) => x.type === 'task');
@@ -1289,8 +1276,8 @@ function viewProjects() {
   };
   const loose = S.items.filter((x) => x.type === 'task' && hasTag(x, 'projects') && !parentOf(x) && !done(x));
   const inProj = (x) => hasTag(x, 'projects') || ps.some((p) => parentOf(x)?.id === p.id || parentOf(x, 'session-of')?.id === p.id || parentOf(parentOf(x, 'session-of') || {}, 'part-of')?.id === p.id);
-  if (!isThisWeek()) return weekDigest(inProj);
-  return `${weekDigest(inProj)}<div class="list">${ps.filter((p) => !done(p)).map(card).join('')}</div>
+  if (!isThisWeek()) return tabsP + weekDigest(inProj);
+  return `${tabsP}${weekDigest(inProj)}<div class="list">${ps.filter((p) => !done(p)).map(card).join('')}</div>
     ${section('Tasks', list(loose))}
     ${section('Paused / merged', ps.filter(done).length ? `<div class="list">${ps.filter(done).map(card).join('')}</div>` : '')}
     <button class="btn ghost wide" data-act="pick" data-k="project">+ New project</button>`;
@@ -1316,7 +1303,7 @@ function viewSocial() {
     return `<div class="row" data-id="${f.id}"><div class="main" data-act="edit"><div class="t">${esc(f.title)}</div><div class="s">${chip} ${sub}</div>${noteLine(f)}</div><div class="fbtns"><button class="btn sm ghost" data-act="checkin" data-type="text">Texted</button><button class="btn sm" data-act="checkin" data-type="hangout">Hung out</button></div></div>`;
   };
   const evs = occurrences(S.items.filter((x) => hasTag(x, 'social')), isThisWeek() ? t : ws, isThisWeek() ? addDays(t, 14) : we, S.forms);
-  return `<div class="stats"><div><b>${hangoutsSince(ws, we)}/${goal}</b><span>hangouts ${wkWord()}</span></div><div><b>${due.length}</b><span>to check in</span></div><div><b>${fs.length}</b><span>friends</span></div></div>
+  return `${subtabs([])}<div class="stats"><div><b>${hangoutsSince(ws, we)}/${goal}</b><span>hangouts ${wkWord()}</span></div><div><b>${due.length}</b><span>to check in</span></div><div><b>${fs.length}</b><span>friends</span></div></div>
     ${section('Check in', due.length ? `<div class="list">${due.map(frow).join('')}</div>` : '')}
     ${section(isThisWeek() ? 'Coming up' : 'Events', evs.length ? `<div class="list">${evs.map((o) => `<div class="row" data-id="${o.e.id}"><span class="dot" style="background:var(--social)"></span><div class="main" data-act="edit"><div class="t">${esc(o.e.title)}</div><div class="s">${esc(fmtDate(o.start))}${o.location ? ' · ' + esc(o.location) : ''}</div></div></div>`).join('')}</div>` : '')}
     ${section('Friends', rest.length ? `<div class="list">${rest.map(frow).join('')}</div>` : (fs.length ? '' : empty('Add the people you want to keep up with.')))}
@@ -1995,7 +1982,205 @@ async function showLogin() {
 }
 
 // ---------- render & routing ----------
-const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks };
+// ---------- the tree: Home → area homes → pages ----------
+// Each area home shows a few widgets, its open tasks, and its pages grouped by kind:
+// lists you act on (tasks), reference (info), and tools (widgets).
+const KIND_LABEL = { tasks: 'To do', info: 'Reference', widget: 'Tools' };
+const TREE = {
+  gym: [['today', "Today's workout", 'tasks'], ['plan', 'Workouts', 'info'], ['log', 'History', 'info'], ['body', 'Weight & targets', 'widget']],
+  food: [['today', 'Food log', 'widget'], ['buy', 'Shopping list', 'tasks'], ['cook', 'What I can make', 'tasks'], ['meals', 'Recipes', 'info'], ['have', 'On hand', 'info']],
+  jobs: [['pipeline', 'Applications', 'tasks'], ['events', 'OAs & interviews', 'tasks'], ['people', 'People', 'info'], ['startups', 'Startups', 'info'], ['playbook', 'Playbook', 'info']],
+  school: [['due', 'Due', 'tasks'], ['week', 'This week', 'widget'], ['classes', 'Classes', 'info']],
+  projects: [['tasks', 'Tasks', 'tasks'], ['all', 'Projects', 'info']],
+  social: [['tasks', 'Check-ins', 'tasks'], ['friends', 'Friends', 'info']],
+};
+const HOME_AREAS = ['gym', 'food', 'jobs', 'school', 'projects', 'social', 'goals'];
+const areaTasks = (a) => S.items.filter((x) => x.type === 'task' && fk(x) !== 'shop' && !done(x) && (hasTag(x, a) || areaOf(x) === a));
+
+// One short line per page for its tile on the area home.
+function pageSummary(a, k) {
+  const t = today();
+  const n = (xs, w) => `${xs.length} ${w}${xs.length === 1 ? '' : 's'}`;
+  switch (`${a}/${k}`) {
+    case 'gym/today': { const ses = sessionFor(t); return gymOn(t) && ses ? `${sesName(ses)} · ${sesAbout(ses)}` : 'Rest day · walk at home?'; }
+    case 'gym/plan': { const g = gym(); return [...g.order, ...(g.extra || [])].map(sesName).join(' · '); }
+    case 'gym/log': { const ws = weekStart(t); return n(of('lift').filter((l) => l.date >= ws), 'workout') + ' this week'; }
+    case 'gym/body': { const w = latestWeight(); return w ? `${w} lb` : 'log a weigh-in'; }
+    case 'food/today': { const c = calToday(t); return `${c.kcal} / ${c.target} kcal · ${c.protein}g protein`; }
+    case 'food/buy': return n(of('shop').filter((x) => x.status !== 'bought'), 'item');
+    case 'food/cook': return n(of('meal').filter((m) => !mealStatus(m).missing.length), 'recipe') + ' ready now';
+    case 'food/meals': return n(of('meal'), 'recipe');
+    case 'food/have': return n(of('pantry').filter((x) => x.status === 'in'), 'thing');
+    case 'jobs/pipeline': return `${of('application').filter((x) => !done(x)).length} active · ${weekCount('application', 'applied')} this week`;
+    case 'jobs/events': { const up = of('interview').concat(of('chat')).filter((e) => !done(e) && e.date >= t).sort(sortDate)[0]; return up ? `${up.title} · ${fmtDate(up.date)}` : 'nothing booked'; }
+    case 'jobs/people': return n(of('person').filter((x) => !done(x)), 'person') + ' in progress';
+    case 'jobs/startups': return n(of('startup').filter((x) => !done(x)), 'startup');
+    case 'jobs/playbook': return 'how to reach out, follow up, prep';
+    case 'school/due': { const d = of('assignment').filter((x) => !done(x) && x.date && x.date.slice(0, 10) <= addDays(t, 7)); return `${d.length} due this week`; }
+    case 'school/week': return weekLabel(weekStart(t));
+    case 'school/classes': return n(of('course').filter((x) => !done(x)), 'class');
+    case 'projects/tasks': return n(areaTasks('projects'), 'open task');
+    case 'projects/all': return n(of('project').filter((p) => p.status === 'active'), 'active project');
+    case 'social/tasks': return n(of('friend').filter((f) => nextCheckin(f) && nextCheckin(f).slice(0, 10) <= t), 'check-in') + ' due';
+    case 'social/friends': return n(of('friend'), 'friend');
+  }
+  return '';
+}
+function areaHome(a) {
+  const tiles = overview(today(), true);
+  const widget = tiles[a] ? tiles[a].replace(/^<a class="bx" href="[^"]*">/, '<div class="bx">').replace(/<\/a>$/, '</div>') : '';
+  const pages = TREE[a] || [];
+  const groups = ['tasks', 'info', 'widget'].map((kind) => {
+    const ps = pages.filter((p) => p[2] === kind);
+    if (!ps.length) return '';
+    return `<section class="tree-g"><h2 class="serif-h">${KIND_LABEL[kind]}</h2><div class="tree">${ps.map(([k, label]) => `<a class="leaf" href="#/${a}/${k}"><span class="leaf-t">${esc(label)}</span><span class="leaf-s">${esc(pageSummary(a, k))}</span><span class="leaf-go">›</span></a>`).join('')}</div></section>`;
+  }).join('');
+  const open = areaTasks(a).sort(sortDate).slice(0, 6);
+  return `<div class="area-home">
+    ${widget ? `<div class="ah-widget">${widget}</div>` : ''}
+    ${open.length ? `<section><h2 class="serif-h">Open tasks <a class="h-link" href="#/tasks">All ›</a></h2>${taskList(open)}</section>` : ''}
+    ${groups}
+  </div>`;
+}
+// Pages that exist only in the tree (no old sub-tab of their own).
+function areaTaskPage(a) {
+  const xs = areaTasks(a).sort(sortDate);
+  return xs.length ? taskList(xs) : empty('Nothing open.');
+}
+
+// ---------- free time and scheduling ----------
+const minOf = (local) => Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
+const atMin = (ymd, m) => `${ymd}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const DAY_FROM = 8 * 60, DAY_TO = 23 * 60;
+// Free gaps on a day, after `fromMin`: everything timed counts as busy, including travel before it.
+function gapsOn(ymd, fromMin = DAY_FROM) {
+  const busy = dayEntries(ymd).timed.filter((e) => !e.deadline && e.start.slice(0, 10) === ymd).map((e) => {
+    const lb = e.loc ? leaveBy(e.start, e.loc) : null;
+    return [minOf(lb && lb < e.start ? lb : e.start), e.end.slice(0, 10) > ymd ? DAY_TO : minOf(e.end)];
+  }).sort((x, y) => x[0] - y[0]);
+  const out = []; let t = Math.max(fromMin, DAY_FROM);
+  for (const [a, b] of busy) { if (a > t) out.push([t, a]); t = Math.max(t, b); }
+  if (t < DAY_TO) out.push([t, DAY_TO]);
+  return out;
+}
+const taskMin = (it) => Number(it.minutes || it.data?.minutes) || 30;
+function slotToday(it) {
+  const now = new Date();
+  const from = Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 5) * 5;
+  const g = gapsOn(today(), from).find(([a, b]) => b - a >= taskMin(it));
+  return g ? atMin(today(), g[0]) : null;
+}
+function slotLater(it) {
+  for (let i = 1; i <= 14; i++) {
+    const d = addDays(today(), i);
+    const g = gapsOn(d, 10 * 60).find(([a, b]) => b - a >= taskMin(it));
+    if (g) return atMin(d, g[0]);
+  }
+  return null;
+}
+async function scheduleTask(it, when) {
+  await create({ type: 'event', form: 'session', title: it.title, status: 'upcoming', date: when, minutes: taskMin(it), tags: it.tags, links: [{ type: 'session-of', to: it.id }] });
+  toast(`Scheduled ${fmtDate(when)}`);
+}
+// Not done, and nothing planned for it from now on.
+const unplanned = (it) => !done(it) && !sessionsOf(it.id).some((x) => !done(x) && x.date >= localIso(new Date()).slice(0, 16));
+
+// ---------- tasks panel (home + #/tasks) ----------
+function taskRow(it) {
+  const ses = sessionsOf(it.id).find((x) => !done(x) && x.date >= today());
+  const r = row(it, { showKind: true });
+  const btn = ses ? `<span class="chip ok" title="Planned">${esc(fmtDate(ses.date))}</span>` : `<button class="btn sm ghost" data-act="schedOne">Schedule</button>`;
+  return r.replace(/<\/div>$/, `<span class="row-r">${btn}</span></div>`);
+}
+const taskList = (xs) => `<div class="list">${xs.map(taskRow).join('')}</div>`;
+function taskGroups() {
+  const t = today(), wk = addDays(t, 7);
+  const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i) && !beforeTarget(i));
+  const due = (i) => i.date?.slice(0, 10) || null;
+  const g = { overdue: [], today: [], risk: [], soon: [], later: [], someday: [] };
+  for (const i of all) {
+    const d = due(i);
+    if (!d) g.someday.push(i);
+    else if (d < t) g.overdue.push(i);
+    else if (d === t) g.today.push(i);
+    else if (d <= wk && unplanned(i)) g.risk.push(i);
+    else if (d <= wk) g.soon.push(i);
+    else g.later.push(i);
+  }
+  for (const k in g) g[k].sort(sortDate);
+  return g;
+}
+const triageQueue = () => { const g = taskGroups(); return [...g.overdue, ...g.today.filter(unplanned), ...g.risk].map((i) => i.id); };
+function tasksPanel(full = false) {
+  if (S.triage) return triageCard();
+  const g = taskGroups();
+  const q = triageQueue();
+  const cap = (xs) => (full ? xs : xs.slice(0, 6));
+  const more = (xs) => (!full && xs.length > 6 ? `<a class="more-l" href="#/tasks">+ ${xs.length - 6} more</a>` : '');
+  const grp = (title, xs, cls = '') => (xs.length ? `<section class="tg ${cls}"><h2 class="serif-h">${title} <span class="n">${xs.length}</span></h2>${taskList(cap(xs))}${more(xs)}</section>` : '');
+  return `<div class="tasks-p">
+    ${q.length ? `<button class="catchup" data-act="triage"><span><b>Catch up</b><small>${q.length} slipped or unplanned · give each a time</small></span><kbd>C</kbd></button>` : ''}
+    ${grp('Overdue', g.overdue, 'late')}
+    ${grp('Today', g.today)}
+    ${grp('This week, nothing planned', g.risk, 'risk')}
+    ${grp('This week', g.soon)}
+    ${full ? grp('Later', g.later) + grp('Someday', g.someday) : grp('Later', g.later.slice(0, 3))}
+  </div>`;
+}
+function triageCard() {
+  const q = S.triage.q, i = S.triage.i;
+  const it = byId(q[i]);
+  const bar = `<div class="tri-bar">${q.map((_, j) => `<i class="${j < i ? 'd' : j === i ? 'c' : ''}"></i>`).join('')}</div>`;
+  if (!it) return `<div class="tri">${bar}<div class="tri-card"><p class="tri-why ok">All caught up</p><h3 class="tri-t">Everything has a time or is gone.</h3><button class="btn" data-act="triageEnd">Back to tasks</button></div></div>`;
+  const tdy = slotToday(it), later = slotLater(it);
+  const d = it.date?.slice(0, 10);
+  const why = d && d < today() ? `slipped · was due ${fmtDate(it.date)}` : d === today() ? 'due today · nothing planned' : `due ${fmtDate(it.date)} · nothing planned`;
+  const key = (k, label, sub, cls = '', off = false) => `<button class="tri-k ${cls}" data-act="triageKey" data-k="${k}" ${off ? 'disabled' : ''}><b>${label}<kbd>${k.toUpperCase()}</kbd></b><span>${esc(sub)}</span></button>`;
+  return `<div class="tri">
+    <div class="tri-top"><span>${i + 1} of ${q.length}</span><button class="linkish" data-act="triageEnd">Done for now <kbd>Esc</kbd></button></div>${bar}
+    <div class="tri-card" data-id="${it.id}">
+      <p class="tri-why">${esc(why)} · ${taskMin(it)} min</p>
+      <h3 class="tri-t">${esc(it.title)}</h3>
+      ${it.notes ? `<p class="tri-n">${esc(it.notes.split('\n')[0].slice(0, 160))}</p>` : ''}
+      <div class="tri-keys">
+        ${key('t', 'Today', tdy ? fmtTime(tdy.slice(11, 16)) : 'no room', 'ok', !tdy)}
+        ${key('n', 'Next free', later ? fmtDate(later) : '—', '', !later)}
+        ${key('p', 'Pick', 'choose a time')}
+        ${key('d', 'Done', 'mark it off', 'pu')}
+        ${key('x', 'Drop', 'not doing it', 'mute')}
+      </div>
+      ${S.triage.pick ? `<form class="tri-pick" data-act="triagePick"><input type="datetime-local" name="w" value="${esc(tdy || later || today() + 'T17:00')}" required><button class="btn">Schedule</button></form>` : ''}
+    </div>
+  </div>`;
+}
+async function triageKey(k) {
+  const it = byId(S.triage.q[S.triage.i]);
+  if (!it) return;
+  if (k === 't') { const w = slotToday(it); if (!w) return; await scheduleTask(it, w); }
+  else if (k === 'n') { const w = slotLater(it); if (!w) return; await scheduleTask(it, w); }
+  else if (k === 'p') { S.triage.pick = true; return render(); }
+  else if (k === 'd') { await toggleDone(it); }
+  else if (k === 'x') { await toggleDone(it); await patch(it.id, { data: { ...byId(it.id).data, dropped_on: today() } }); toast('Dropped'); }
+  else return;
+  S.triage.pick = false;
+  S.triage.i++;
+  render();
+}
+function homeTiles() {
+  const t = today();
+  const st = {
+    gym: pageSummary('gym', 'today'),
+    food: (() => { const c = calToday(t); return `${Math.max(0, c.target - c.kcal)} kcal left`; })(),
+    jobs: pageSummary('jobs', 'events'),
+    school: pageSummary('school', 'due'),
+    projects: pageSummary('projects', 'all'),
+    social: pageSummary('social', 'tasks'),
+    goals: `${of('goal').filter((g) => !done(g)).length} active`,
+  };
+  return `<nav class="areas-nav">${HOME_AREAS.map((a) => `<a class="an" href="#/${a}" style="--c:${colorOf(a)}"><span class="an-i">${icon(tagCfg(a).icon || a, 18)}</span><span class="an-t">${esc(areaLabel(a))}</span><span class="an-s">${esc(st[a] || '')}</span></a>`).join('')}</nav>`;
+}
+
+const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: () => tasksPanel(true) };
 function render() {
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
@@ -2013,23 +2198,25 @@ function render() {
   document.body.dataset.tab = tab;
   document.body.style.setProperty('--area', home ? '' : colorOf(area));
   if (home) document.body.style.removeProperty('--area');
-  const up = tab === 't' && S.tagPath.includes('/') ? S.tagPath.split('/').slice(0, -1).join('/') : tab === 'e' && tagCfg(area).tile ? area : null;
+  const up = tab === 't' && S.tagPath.includes('/') ? S.tagPath.split('/').slice(0, -1).join('/') : tab === 'e' && tagCfg(area).tile ? area : TREE[tab] && sub ? tab : null;
   const back = $('#back');
   back.hidden = home;
   back.href = up ? '#/' + areaHref(up) : '#/';
   back.textContent = '‹ ' + (up ? areaLabel(up) : 'Home');
   const dd = new Date(S.day + 'T12:00:00');
   $('#today-label').innerHTML = home || tab === 'calendar' ? `${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
-  const label = tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
+  const leafName = TREE[tab] && sub ? TREE[tab].find(([k]) => k === sub)?.[1] : null;
+  const label = leafName ? leafName : tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
   const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
-  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
+  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}"><em>${dd.getDate()}</em> ${dd.toLocaleDateString(undefined, { weekday: 'long' })}</button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
   document.title = home ? 'Life' : `${label} · Life`;
   $('#cal-btn').classList.toggle('on', tab === 'calendar');
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
   const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
-  view.innerHTML = nav + (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]());
+  const treePage = TREE[tab] && !sub ? areaHome(tab) : tab === 'projects' && sub === 'tasks' || tab === 'social' && sub === 'tasks' ? `${subtabs(TREE[tab].map(([k, l]) => [k, l]))}${areaTaskPage(tab)}` : null;
+  view.innerHTML = (treePage && !sub ? '' : nav) + (treePage ?? (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]()));
   fades(view);
 }
 function fabForm() {
@@ -2158,6 +2345,10 @@ document.addEventListener('click', async (e) => {
     }
     else if (act === 'wkShift') { S.day = addDays(S.day || today(), Number(el.dataset.n)); render(); }
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
+    else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; render(); }
+    else if (act === 'triageEnd') { S.triage = null; render(); }
+    else if (act === 'triageKey') { await triageKey(el.dataset.k); }
+    else if (act === 'schedOne' && it) { S.triage = { q: [it.id], i: 0 }; if (S.tab !== 'home' && S.tab !== 'tasks') location.hash = '#/tasks'; else { S.view = 'tasks'; render(); } }
     else if (act === 'setView') { S.view = el.dataset.v; try { localStorage.setItem('life-view', S.view); } catch {} render(); }
     else if (act === 'setCat') { S.cat = el.dataset.c; render(); }
     else if (act === 'go') { e.preventDefault(); location.hash = el.dataset.href; }
@@ -2367,6 +2558,12 @@ document.addEventListener('submit', async (e) => {
       toast(`Added ${F(made).label.toLowerCase()}${made.date && made.type !== 'log' ? ' · ' + fmtDate(made.date) : made.type === 'log' && made.data.kcal != null ? ' · ' + made.data.kcal + ' kcal' : ''}`, { label: 'Edit', fn: () => openSheet(fk(made), byId(made.id)) });
       return;
     }
+    if (act === 'triagePick') {
+      const it = byId(S.triage?.q[S.triage.i]);
+      const w = String(fd.get('w') || '');
+      if (it && w) { await scheduleTask(it, w.slice(0, 16)); S.triage.pick = false; S.triage.i++; render(); }
+      return;
+    }
     if (act === 'logFood') {
       const raw = String(fd.get('t') || '').trim();
       if (!raw) return;
@@ -2443,3 +2640,13 @@ async function boot() {
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 boot();
+
+// Keys: C starts catch-up; while it runs, T/N/P/D/X answer the card and Esc stops.
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if (S.triage) {
+    if (k === 'escape') { S.triage = null; render(); }
+    else if ('tnpdx'.includes(k) && k.length === 1) { e.preventDefault(); triageKey(k); }
+  } else if (k === 'c' && (S.tab === 'home' || S.tab === 'tasks') && triageQueue().length) { S.triage = { q: triageQueue(), i: 0 }; if (S.tab === 'home') S.view = 'tasks'; render(); }
+});
