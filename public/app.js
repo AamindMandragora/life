@@ -2095,7 +2095,7 @@ function taskRow(it) {
 const taskList = (xs) => `<div class="list">${xs.map(taskRow).join('')}</div>`;
 function taskGroups() {
   const t = today(), wk = addDays(t, 7);
-  const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i) && !beforeTarget(i));
+  const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i));
   const due = (i) => i.date?.slice(0, 10) || null;
   const g = { overdue: [], today: [], risk: [], soon: [], later: [], someday: [] };
   for (const i of all) {
