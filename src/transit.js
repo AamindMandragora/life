@@ -12,6 +12,7 @@ export async function transit(env, op, sp, settings = {}) {
   if (!env.MTD_API_KEY) throw Object.assign(new Error('MTD_API_KEY is not set'), { status: 501 });
   if (op === 'near') return near(env, +sp.lat, +sp.lon, +(sp.n || 3));
   if (op === 'departures') return departures(env, sp.stop);
+  if (op === 'go') return go(env, { from: ll(sp.from), to: ll(sp.to), depart: sp.depart, breaks: settings.transit_breaks });
   if (op === 'plan') return plan(env, { from: ll(sp.from), to: ll(sp.to), arrive: sp.arrive, now: sp.now, breaks: settings.transit_breaks });
   if (op === 'search') return (await get(env, `/stops/search?query=${encodeURIComponent(sp.q || '')}`)).map((s) => ({ id: s.stopId, name: s.name + (s.subName ? ` (${s.subName})` : ''), lat: s.location.latitude, lon: s.location.longitude }));
   throw Object.assign(new Error('transit: near | departures | plan | search'), { status: 404 });
@@ -186,4 +187,31 @@ export async function warmTransit(env, uid) {
   const { out } = await timetables(env, ids, 0);
   const next = ids.find((i) => !out[i]);
   if (next) await timetables(env, [next], 1);
+}
+
+// Leave now (or at `depart`): the fastest way there, walking or one bus. Returns total minutes and the bus to catch.
+async function go(env, { from, to, depart, breaks }) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(depart || '')) throw Object.assign(new Error('depart=YYYY-MM-DDTHH:MM'), { status: 400 });
+  const date = depart.slice(0, 10), t0 = toMin(depart, date);
+  const walk = walkMin(meters(from, to));
+  const best = { mode: 'walk', minutes: walk, walk };
+  if (walk <= 12) return best;
+  const [os, ds] = await Promise.all([nearest(env, from, STOPS_PER_END), nearest(env, to, STOPS_PER_END)]);
+  if (!os.length || !ds.length) return best;
+  const { out: tts } = await timetables(env, [...new Set([...os, ...ds].map((x) => x.id))], 0);
+  const { svc } = await stored(env, ['svc']);
+  const days = Object.fromEntries(Object.entries(tts).map(([id, tt]) => [id, stopDay(tt, date, breaks, svc)]));
+  let bus = null;
+  for (const o of os) for (const d of ds) {
+    if (o.id === d.id || !days[o.id] || !days[d.id]) continue;
+    const wo = walkMin(o.m), wd = walkMin(d.m), A = days[o.id], B = days[d.id];
+    for (const trip in A) {
+      const b = B[trip];
+      if (!b || b[0] <= A[trip][0] || A[trip][1] < t0 + wo + 1) continue;
+      const arr = b[2] + wd;
+      if (!bus || arr < bus.arr) bus = { arr, route: A[trip][3], from: o.name, depart: A[trip][1], leave: A[trip][1] - wo - 1 };
+    }
+  }
+  if (!bus || bus.arr - t0 >= walk) return best;
+  return { mode: 'bus', minutes: bus.arr - t0, route: bus.route, from: bus.from, depart: addMin(date, bus.depart), leave: addMin(date, bus.leave), walk };
 }

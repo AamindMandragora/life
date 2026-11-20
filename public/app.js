@@ -376,7 +376,8 @@ function openAt(loc, local) {
 const hoursText = (h) => (h === undefined || h === null ? 'hours unknown' : h ? `${fmtTime(pad(Math.floor(h[0])) + ':' + pad(Math.round((h[0] % 1) * 60)))}–${fmtTime(pad(Math.floor(h[1]) % 24) + ':' + pad(Math.round((h[1] % 1) * 60)))}` : 'closed');
 function mapsUrl(p, dir = true) {
   const q = encodeURIComponent(p.address || p.name);
-  const home = placeOf('Home')?.data;
+  const here = POS && Date.now() - POS.at < 15 * 60000 ? { address: `${POS.lat},${POS.lon}` } : null;
+  const home = here || placeOf('Home')?.data;
   const mode = p.mode === 'bus' ? 'r' : p.mode === 'drive' ? 'd' : 'w';
   return /iPhone|iPad|Macintosh/.test(navigator.userAgent)
     ? `https://maps.apple.com/?${dir ? `${home?.address ? `saddr=${encodeURIComponent(home.address)}&` : ''}daddr=${q}&dirflg=${mode}` : `q=${q}`}`
@@ -407,6 +408,48 @@ function originFor(start, dest) {
   if (pp && pp.data.lat !== dest.lat) return { lat: pp.data.lat, lon: pp.data.lon, name: pp.title };
   const home = placeOf('Home')?.data;
   return home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
+}
+// Live travel time to every place, from where you are (Home if location is off). Refreshed when Places opens.
+const PT = { at: 0, by: {}, origin: null };
+function freshPos() {
+  return new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition((p) => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; res(POS); }, () => res(POS && Date.now() - POS.at < 15 * 60000 ? POS : null), { maximumAge: 30000, timeout: 8000 });
+  });
+}
+async function refreshPlaceTimes() {
+  if (PT.busy) return;
+  PT.busy = true;
+  try {
+    const pos = await freshPos();
+    const home = placeOf('Home')?.data;
+    const o = pos ? { lat: pos.lat, lon: pos.lon, name: 'here' } : home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
+    if (!o) return;
+    const now = localIso(new Date());
+    const ps = places().filter((p) => p.data.lat && p.title !== 'Home');
+    const by = {};
+    await Promise.all(ps.map(async (p) => {
+      const m = Math.hypot((p.data.lat - o.lat) * 111000, (p.data.lon - o.lon) * 85000);
+      if (m < 120) { by[p.id] = { mode: 'here' }; return; }
+      const walk = Math.ceil((m * 1.25) / 75);
+      by[p.id] = walk <= 12 ? { mode: 'walk', minutes: walk, walk } : await api(`v2/transit/go?from=${o.lat},${o.lon}&to=${p.data.lat},${p.data.lon}&depart=${now}`).catch(() => ({ mode: 'walk', minutes: walk, walk }));
+    }));
+    Object.assign(PT, { at: Date.now(), by, origin: o.name });
+    render();
+  } finally { PT.busy = false; }
+}
+const placeTime = (pe) => {
+  const t = PT.by[pe.id];
+  if (!t) return null;
+  if (t.mode === 'here') return 'you are here';
+  return t.mode === 'bus' ? `${t.minutes} min · ${t.route} at ${fmtTime(t.depart.slice(11, 16))} (walk ${t.walk})` : `${t.minutes} min walk`;
+};
+// Places that belong to an area: where its events happen; stores for food.
+function placesFor(area) {
+  const used = new Set();
+  for (const x of S.items) if (x.data?.location && (hasTag(x, area) || areaOf(x) === area)) { const p = placeFor(x.data.location); if (p) used.add(p.id); }
+  if (area === 'food') for (const p of places()) if (p.data.store) used.add(p.id);
+  return places().filter((p) => used.has(p.id) && p.title !== 'Home');
 }
 function tripFor(start, loc) {
   const p = placeFor(loc)?.data;
@@ -708,11 +751,12 @@ function streamRow(e) {
   if (!h.before.length && !h.after.length) return html;
   return `<div class="evw" data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''}>${strip(h.before, 'hb')}${html}${strip(h.after, 'ha')}</div>`;
 }
-function stream(timed) {
-  if (!timed.length) return '';
+function stream(timed, ymd = null) {
+  if (!timed.length && !ymd) return '';
   const sorted = [...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   const now = localIso(new Date());
-  const showNow = sorted[0].start.slice(0, 10) === today();
+  const day = ymd || sorted[0].start.slice(0, 10);
+  const showNow = day === today();
   const endOf = (e) => (e.deadline || e.end < e.start ? e.start : e.end);
   // Group things that overlap (or start at the same minute) into one cluster.
   const groups = [];
@@ -747,7 +791,12 @@ function stream(timed) {
     }).join('');
     return `<div class="cluster ${nowIn ? 'live' : ''}">${head}${rows}</div>`;
   };
-  return `<div class="tl">${groups.map((g) => `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed ? nowRow() : ''}</div>`;
+  // Free time: a dotted block in every gap of 30+ min (travel counts as busy). + fills it.
+  const gaps = day >= today() ? gapsOn(day, showNow ? Math.ceil((minOf(now) + 1) / 5) * 5 : DAY_FROM).filter(([a, b]) => b - a >= 30).map(([a, b]) => ({ start: atMin(day, a), end: atMin(day, b), gap: true })) : [];
+  const rows = [...groups, ...gaps].sort((x, y) => x.start.localeCompare(y.start) || (x.gap ? 1 : -1));
+  const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`; };
+  const freeRow = (g) => `<div class="tl-row free"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c"><button class="free-b" data-act="fillGap" data-a="${g.start}" data-b="${g.end}"><span>${dur(g.start, g.end)} free<small>until ${fmtTime(g.end.slice(11, 16))}</small></span><i>+</i></button></div></div>`;
+  return `<div class="tl">${rows.map((g) => g.gap ? `${!placed && g.start >= now ? nowRow() : ''}${freeRow(g)}` : `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed && showNow ? nowRow() : ''}</div>`;
 }
 
 // One week navigator for every area. It moves S.day, which every dated view reads.
@@ -817,7 +866,7 @@ function viewHome() {
   const t = today();
   const pills = allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
   const hero = d === t ? nextUp() : '';
-  const dayHtml = `${hero}${pills}${stream(timed) || `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`}${errs}`;
+  const dayHtml = `${hero}${pills}${stream(timed, d) || `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`}${errs}`;
   const tasksHtml = tasksPanel(false);
   if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day <a class="h-link" href="#/calendar">Month ›</a></h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
   return `${weekBar()}${homeTiles()}${seg}${cur === 'day' ? dayHtml : tasksHtml}`;
@@ -1461,11 +1510,12 @@ function viewPlaces() {
   const t = localIso(new Date());
   const sel = ps.find((p) => p.id === S.mapPlace) || ps.find((p) => p.data.lat);
   const map = sel?.data.lat ? `<div class="map"><iframe title="Map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${sel.data.lon - 0.012},${sel.data.lat - 0.007},${sel.data.lon + 0.012},${sel.data.lat + 0.007}&layer=mapnik&marker=${sel.data.lat},${sel.data.lon}"></iframe><span class="map-l">${esc(sel.title)}</span></div>` : '';
-  return `${map}${busesNear()}<div class="list">${ps.map((pe) => {
+  const head = `<p class="small muted">${PT.at ? `Times from ${PT.origin === 'here' ? 'where you are' : 'Home'}, ${fmtTime(localIso(new Date(PT.at)).slice(11, 16))}` : 'Finding where you are…'} <button class="linkish" data-act="placeTimes">Refresh</button></p>`;
+  return `${map}${head}${busesNear()}<div class="list">${ps.map((pe) => {
     const p = P(pe);
     const o = openAt(p.name, t);
     const todayH = p.hours ? hoursText(p.hours[DOW[new Date().getDay()]]) : null;
-    return `<div class="row place" data-id="${pe.id}"><div class="main" data-act="mapPlace"><div class="t">${esc(p.name)} ${o === true ? '<span class="chip ok">open</span>' : o === false ? '<span class="chip late">closed</span>' : ''}</div><div class="s">${[p.travel ? `${p.travel} min ${p.mode || ''}`.trim() + (p.mode === 'bus' && p.walk ? ` (${p.walk} walk)` : '') : null, todayH && `today ${todayH}`, p.store && 'store'].filter(Boolean).join(' · ')}</div>${noteLine(pe)}</div>
+    return `<div class="row place" data-id="${pe.id}"><div class="main" data-act="mapPlace"><div class="t">${esc(p.name)} ${o === true ? '<span class="chip ok">open</span>' : o === false ? '<span class="chip late">closed</span>' : ''}</div><div class="s">${[placeTime(pe) || (p.travel ? `${p.travel} min ${p.mode || ''}`.trim() : null), todayH && `today ${todayH}`, p.store && 'store'].filter(Boolean).map(esc).join(' · ')}</div>${noteLine(pe)}</div>
       ${p.name !== 'Home' ? `<a class="btn sm" href="${mapsUrl(p)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm ghost" data-act="editPlace">Edit</button></div>`;
   }).join('')}</div>
   <button class="btn ghost wide" data-act="editPlace">+ Add place</button>`;
@@ -2291,25 +2341,29 @@ function pageSummary(a, k) {
 }
 // Widgets: modules in /widgets/ built on the public SDK (see widgets/kit.js). Listed per area, in order.
 const AREA_WIDGETS = {
-  gym: ['gym-week', 'gym-weight'],
-  food: ['food-week', 'food-cooked'],
-  jobs: ['jobs-funnel'],
-  school: ['school-load'],
-  projects: ['projects-progress'],
-  social: ['social-touch'],
+  gym: ['gym-week', 'gym-weight', 'places'],
+  food: ['food-week', 'food-cooked', 'places'],
+  jobs: ['jobs-funnel', 'jobs-next'],
+  school: ['school-load', 'school-classes', 'places'],
+  projects: ['projects-progress', 'projects-next'],
+  social: ['social-touch', 'social-coming'],
 };
 const widgetMods = {};
 const widgetState = {};
 function widgetCtx(id) {
   return {
     life: new Life({ token: TOKEN || undefined }),
-    items: S.items, of, byId, today, addDays, weekStart, colorOf, esc, fmtDate, targets,
+    area: S.tab, items: S.items, of, byId, today, addDays, weekStart, colorOf, esc, fmtDate, targets,
     state: (widgetState[id] ||= {}),
     toast: (m) => toast(m),
     refresh: async () => { await refresh(); },
     app: {
       pantryFor: (ing) => { const n = norm(ing.replace(/\?$/, '')); return of('pantry').find((p) => p.status === 'in' && (norm(p.title).includes(n) || n.includes(norm(p.title)))) || null; },
       logFood: (o) => logFood(o),
+      prepOf: (id) => prepTasks(id),
+      classesOn: (d) => occurrences(of('class'), d, d, S.forms).filter((o) => !o.skip).sort((x, y) => x.start.localeCompare(y.start)).map((o) => { const course = parentOf(o.e, 'part-of'); const nx = course ? childrenOf(course.id).filter((k) => k.type === 'task' && !done(k) && k.date).sort(sortDate)[0] : null; return { id: o.e.id, title: o.e.title, time: fmtTime(o.start.slice(11, 16)), where: o.location ? shortPlace(o.location) : '', next: nx ? `${nx.title} ${fmtDate(nx.date)}` : '' }; }),
+      occurrences: (pred, from, to) => occurrences(S.items.filter(pred), from, to, S.forms).filter((o) => !o.done).sort((x, y) => x.start.localeCompare(y.start)).map((o) => ({ id: o.e.id, title: occTitle(o), start: o.start, repeat: o.recurring ? repeatText(o.e) : '' })),
+      placesFor: (a) => placesFor(a), placeTime: (pe) => placeTime(pe), openAt: (name, local) => openAt(name, local), hoursToday: (pe) => (pe.data.hours ? hoursText(pe.data.hours[DOW[new Date().getDay()]]) : null), directions: (pe) => mapsUrl(P(pe)), now: () => localIso(new Date()),
       planned: (id) => !unplanned(byId(id)),
       childTasks: (id) => childrenOf(id).filter((x) => x.type === 'task'),
       checkin: async (fid, type) => { const f = byId(fid); const c = checkinOf(f); await patch(f.id, { data: { last: today(), log: [...(f.data.log || []), { d: today(), t: type }].slice(-120) } }); if (c) await patch(c.id, { date: nextAfterDone(c, today()), data: { last: today(), log: [...(c.data.log || []), { d: today() }].slice(-120) } }); toast(`Checked in with ${f.title}`); },
@@ -2491,6 +2545,17 @@ async function triageKey(k) {
   S.triage.i++;
   render();
 }
+// Fill a free gap: a new event at its start, or drop in an unplanned task that fits.
+function openGap(a, b) {
+  const len = Math.round((new Date(b) - new Date(a)) / 60000);
+  const g = taskGroups();
+  const cands = [...g.overdue, ...g.today, ...g.risk, ...g.soon].filter((t) => unplanned(t) && taskMin(t) <= len).slice(0, 8);
+  sheetForm.innerHTML = `
+    <div class="sheet-h kind"><b>${esc(fmtTime(a.slice(11, 16)))}–${esc(fmtTime(b.slice(11, 16)))} free</b><button value="cancel" class="x" aria-label="Close">×</button></div>
+    <button type="button" class="btn wide" data-act="gapNew" data-a="${a}" data-len="${Math.min(len, 60)}">New event at ${esc(fmtTime(a.slice(11, 16)))}</button>
+    ${cands.length ? `<p class="field-l">Or give one of these the time</p><div class="list">${cands.map((t) => `<div class="row" data-id="${t.id}"><div class="main"><div class="t">${esc(t.title)}</div><div class="s">${taskMin(t)} min${t.date ? ' · due ' + esc(fmtDate(t.date)) : ''}</div></div><button type="button" class="btn sm" data-act="gapTask" data-a="${a}">Put it here</button></div>`).join('')}</div>` : `<p class="small muted">Nothing unplanned fits in ${len} min.</p>`}`;
+  showSheet();
+}
 function homeTiles() {
   const t = today();
   const st = {
@@ -2514,6 +2579,8 @@ function render() {
   else if (tab === 'today' || !VIEWS[tab]) tab = 'home';
   if (tab !== S.tab || (tab === 't' && S.lastTag !== S.tagPath)) { S.forceSession = null; S.filter = null; window.scrollTo(0, 0); }
   S.lastTag = S.tagPath;
+  if (tab === 'places' && S.tab !== 'places') setTimeout(refreshPlaceTimes, 0);
+  if (TREE[tab] && !sub && Date.now() - PT.at > 120000) setTimeout(refreshPlaceTimes, 0);
   S.tab = tab;
   S.sub = sub || null;
   S.day ||= today();
@@ -2684,6 +2751,10 @@ document.addEventListener('click', async (e) => {
     else if (act === 'wkShift') { S.day = addDays(S.day || today(), Number(el.dataset.n)); render(); }
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
     else if (act === 'tpToggle') { e.preventDefault(); const t = el.dataset.t, cur = tpGet(); tpSet(cur.includes(t) ? cur.filter((x) => x !== t && !x.startsWith(t + '/')) : [...cur.filter((x) => !t.startsWith(x + '/')), t]); }
+    else if (act === 'fillGap') { openGap(el.dataset.a, el.dataset.b); }
+    else if (act === 'gapNew') { sheet.close(); openSheet('event', null, { date: el.dataset.a, minutes: Number(el.dataset.len) }); }
+    else if (act === 'gapTask' && it) { sheet.close(); await scheduleAt(it, el.dataset.a); render(); }
+    else if (act === 'placeTimes') { refreshPlaceTimes(); }
     else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
     else if (act === 'calAdd') { openPicker({ date: el.dataset.d }); }
     else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'home' && S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
