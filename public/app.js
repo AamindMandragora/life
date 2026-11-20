@@ -1,5 +1,5 @@
 import ICAL from '/vendor/ical.min.js';
-import { FORMS, DEFAULT_TAGS, LINK_TYPES, LINK_PICK, EVERY_DAYS, splitRef, occStart, prepDue, coveredBy, formKey, isDone, linkIndex, occurrences, expandRule, matchQuery, repeatsAfter, nextAfterDone, describeRule, parseRule, ruleString, calorieTargets, foodTotals, hasTag, tagTop, tagLeaf, normTag, isTimed } from '/model.js';
+import { FORMS, DEFAULT_TAGS, LINK_TYPES, EVERY_DAYS, formKey, isDone, linkIndex, occurrences, expandRule, matchQuery, repeatsAfter, nextAfterDone, describeRule, parseRule, ruleString, calorieTargets, foodTotals, hasTag, tagTop, tagLeaf, normTag, isTimed } from '/model.js';
 import { parseQuick } from '/quick.js';
 import { FOLLOWUP, SHELF, DEFAULT_GYM, DEFAULT_TARGETS, PLAYBOOK, REMIND, PREP_LEAD } from '/data.js';
 
@@ -73,14 +73,7 @@ const sortDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999');
 const reindex = () => { S.L = linkIndex(S.links); };
 const outLinks = (id, type) => S.L.out(id, type);
 const inLinks = (id, type) => S.L.in(id, type);
-// Prep tasks of an entry as a whole, or of one occurrence (key) of a recurring event.
-const prepTasks = (id, key = null) => S.L.inOcc(id, 'before', key).map((l) => byId(l.from_id)).filter(Boolean);
-// Tasks a specific day's task stands in for: "DM Alan Turing" linked part-of "Send one LinkedIn DM" on the 18th.
-const coverTasks = (e, key) => coveredBy(S.L, e, key).map((l) => byId(l.from_id)).filter(Boolean);
-// The plain task a work session was scheduled for, when the session is that task's time block (same title).
-const blockFor = (s) => { const p = fk(s) === 'session' ? parentOf(s, 'session-of') : null; return p && p.type === 'task' && p.title === s.title ? p : null; };
-// When a prep task for `target` starting at `start` is due (shared rule with the server).
-const prepFor = (target, start) => prepDue(start, target?.data?.prep_lead || 'night', localIso(new Date()));
+const prepTasks = (id) => inLinks(id, 'before').map((l) => byId(l.from_id)).filter(Boolean);
 const sessionsOf = (id) => inLinks(id, 'session-of').map((l) => byId(l.from_id)).filter(Boolean).sort(sortDate);
 const parentOf = (e, type = 'part-of', form) => outLinks(e.id, type).map((l) => byId(l.to_id)).find((x) => x && (!form || fk(x) === form)) || null;
 const childrenOf = (id, type = 'part-of') => inLinks(id, type).map((l) => byId(l.from_id)).filter(Boolean);
@@ -138,11 +131,9 @@ async function create(e) {
   reindex();
   return entry;
 }
-const absorb = (xs) => { for (const r of xs || []) { const i = S.items.findIndex((x) => x.id === r.id); if (i >= 0) S.items[i] = r; } };
 async function patch(id, p) {
-  const { related, ...n } = await api('v2/entries/' + id, { method: 'PATCH', body: p });
+  const n = await api('v2/entries/' + id, { method: 'PATCH', body: p });
   S.items[S.items.findIndex((i) => i.id === id)] = n;
-  absorb(related); // prep tasks that followed a move
   if (p.links?.length) { S.links = await api('v2/links'); reindex(); }
   return n;
 }
@@ -153,10 +144,8 @@ async function remove(id, cascade = '') {
   S.links = S.links.filter((l) => !gone.has(l.from_id) && !gone.has(l.to_id));
   reindex();
 }
-async function link(from, to, type, offset_min = null, to_occ = null) {
-  const { related, ...l } = await api('v2/links', { method: 'POST', body: { from, to, type, offset_min, to_occ } });
-  absorb(related);
-  if (S.links.some((x) => x.id === l.id)) return l;
+async function link(from, to, type, offset_min = null) {
+  const l = await api('v2/links', { method: 'POST', body: { from, to, type, offset_min } });
   S.links.push(l);
   reindex();
   return l;
@@ -230,16 +219,8 @@ async function toggleDone(it) {
     return;
   }
   const f = F(it);
-  const now = !done(it);
-  const st = now ? f.done?.[0] || 'done' : f.statuses[0];
+  const st = done(it) ? f.statuses[0] : f.done?.[0] || 'done';
   await setStatus(it, st);
-  // A time block and its task finish together.
-  const blk = blockFor(it);
-  if (blk && done(blk) !== now && !repeatsAfter(blk)) await setStatus(blk, now ? F(blk).done?.[0] || 'done' : F(blk).statuses[0]);
-  for (const sx of it.type === 'task' ? sessionsOf(it.id).filter((x) => blockFor(x)?.id === it.id && done(x) !== now) : []) await setStatus(sx, now ? 'done' : 'upcoming');
-  // Reaching out to someone you haven't messaged yet moves them along.
-  const who = now && it.type === 'task' && /^(dm|message|msg|email|e-mail|text|ping|reach out)\b/i.test(it.title) ? parentOf(it, 'about', 'person') : null;
-  if (who && who.status === 'to-reach') { await setStatus(who, 'messaged'); toast(`${who.title}: messaged`); }
 }
 
 // ---------- external calendars ----------
@@ -424,144 +405,6 @@ function leaveText(start, loc) {
   return `leave ${fmtTime(lb.slice(11, 16))}${how}`;
 }
 
-// ---------- rows ----------
-function subline(it) {
-  const d = it.data || {};
-  const k = fk(it);
-  const bits = [];
-  if (k === 'application') bits.push(d.role);
-  if (k === 'interview') bits.push(d.type);
-  if (k === 'person') bits.push([d.role, d.company].filter(Boolean).join(' @ '));
-  if (k === 'startup') bits.push(d.contact);
-  if (k === 'project') bits.push(d.next);
-  if (k === 'pantry') bits.push(d.qty, d.where);
-  if (k === 'shop') bits.push(d.qty, d.priority && d.priority !== 'now' && d.priority);
-  if (k === 'food') bits.push(d.kcal != null && `${d.kcal} kcal`, ...['protein', 'carbs', 'fat'].map((m) => d[m] != null && `${d[m]}g ${m}`));
-  const course = parentOf(it, 'part-of');
-  if (course && k !== 'class' && !(S.tab === 'e' && course.id === S.entryId) && !(S.tab === 't' && tagLeaf(S.tagPath || '') === course.title)) bits.push(course.title);
-  if (d.location && !['pantry', 'shop'].includes(k)) bits.push(d.location);
-  if (k === 'friend') bits.push(d.last ? `talked ${daysBetween(d.last, today()) === 0 ? 'today' : daysBetween(d.last, today()) + 'd ago'}` : 'not logged yet');
-  if (it.rrule || repeatsAfter(it)) bits.push(repeatText(it));
-  if (it.type === 'task' && !it.form && S.tab === 'home') { const a = areaOf(it); if (!['other', 'events'].includes(a)) bits.push(areaLabel(a)); }
-  return bits.filter(Boolean).map(esc).join(' · ');
-}
-const noteLine = (it) => (notesOf(it) ? `<div class="note">${esc(String(notesOf(it)).split('\n')[0].slice(0, 110))}</div>` : '');
-// Open tasks related to a thing (a person's "DM ..." tasks), soonest first.
-const relatedTasks = (id) => inLinks(id, 'about').map((l) => byId(l.from_id)).filter((x) => x && x.type === 'task' && !done(x)).sort(sortDate);
-function row(it, { showKind = false, extra = '' } = {}) {
-  const f = F(it);
-  const isD = done(it);
-  const check = f.check ? checkBtn(isD) : '';
-  const pill = f.statuses && !f.check
-    ? `<select class="pill st-${esc(it.status)}" data-act="status" aria-label="Status">${f.statuses.map((s) => `<option ${s === it.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`
-    : '';
-  const ss = sessionsOf(it.id);
-  const lt = prepTasks(it.id);
-  const tl = outLinks(it.id, 'before')[0], tgt = tl && byId(tl.to_id);
-  const kids = it.type === 'thing' ? childrenOf(it.id).filter((x) => x.type === 'task') : [];
-  const rel = it.type === 'thing' ? relatedTasks(it.id) : [];
-  const prog = [
-    ss.length && `<span class="chip">${ss.filter(done).length}/${ss.length} sessions</span>`,
-    lt.length && `<span class="chip">${lt.filter(done).length}/${lt.length} before</span>`,
-    tgt && `<span class="chip">for ${esc(tgt.title)}${tl.to_occ ? ' ' + esc(fmtDate(tl.to_occ)) : ''}</span>`,
-    kids.length && `<span class="chip">${kids.filter((x) => !done(x)).length} open</span>`,
-    rel[0] && `<span class="chip ${rel[0].date && rel[0].date.slice(0, 10) <= today() ? 'soon' : ''}">${esc(rel[0].title.endsWith(' ' + it.title) ? rel[0].title.slice(0, -it.title.length - 1) : rel[0].title)}${rel[0].date ? ' ' + esc(fmtDate(rel[0].date)) : ''}</span>`,
-    extra,
-  ].filter(Boolean).join(' ');
-  const kindText = showKind && it.form && S.forms[it.form] ? `<span class="kind">${esc(f.label)}</span>` : '';
-  const sub = [dateChip(it), [kindText, subline(it)].filter(Boolean).join(' · '), prog].filter(Boolean).join(' ');
-  const fbtn = fk(it) === 'friend' ? `<button class="btn sm ghost" data-act="checkin" data-type="text">Checked in</button>` : '';
-  const page = it.type === 'thing' && ['project', 'course', 'person', 'startup', 'thing'].includes(fk(it));
-  const drag = it.date && !it.rrule && it.type !== 'log' ? `data-drag="item:${it.id}"` : '';
-  return `<div class="row ${isD ? 'done' : ''}" data-id="${it.id}" ${drag}>${check}<div class="main" data-act="${page ? 'open' : 'edit'}"><div class="t">${esc(it.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}${noteLine(it)}</div>${pill}${fbtn}</div>`;
-}
-function occListRow(o) {
-  const e = o.e;
-  return `<div class="row ${o.done ? 'done' : ''}" data-id="${e.id}" data-occ="${o.key}" data-drag="occ:${e.id}:${o.key}">${checkBtn(o.done, 'occToggle')}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${e.form && S.forms[e.form] ? `<span class="kind">${esc(F(e).label)}</span> ` : ''}${esc(repeatText(e))}</div>${noteLine(e)}</div></div>`;
-}
-const section = (title, body, extra = '') => (body ? `<section><h2>${title}${extra}</h2>${body}</section>` : '');
-const list = (items, o) => (items.length ? `<div class="list">${items.map((i) => row(i, o)).join('')}</div>` : '');
-const empty = (msg) => `<p class="muted empty">${msg}</p>`;
-function subtabs(tabs) {
-  return `<div class="seg">${tabs.map(([k, l]) => `<a href="#/${S.tab}/${k}" class="${S.sub === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
-}
-
-// ---------- the day ----------
-const DATED_THINGS = new Set(['person', 'startup', 'project', 'pantry']);
-function itemsOn(ymd) {
-  return S.items.filter((i) => i.date && !i.rrule && i.date.slice(0, 10) === ymd && i.type !== 'event' && i.type !== 'log' && fk(i) !== 'shop' && fk(i) !== 'friend'
-    && (i.type === 'task' || DATED_THINGS.has(fk(i))) && (fk(i) !== 'pantry' || i.status === 'in'));
-}
-const occOn = (ymd) => occurrences(S.items, ymd, ymd, S.forms);
-function sessionFor(ymd) {
-  const order = gym().order;
-  const lg = of('lift').find((l) => l.date === ymd && order.includes(l.data.session));
-  if (lg) return lg.data.session;
-  const t = today();
-  if (ymd < t) return null;
-  const loggedToday = of('lift').some((l) => l.date === t && order.includes(l.data.session));
-  let n = 0;
-  for (let d = loggedToday ? addDays(t, 1) : t; d < ymd; d = addDays(d, 1)) if (gymOn(d)) n++;
-  return order[(order.indexOf(nextSession()) + n + (loggedToday ? 1 : 0)) % order.length];
-}
-const durOf = (it) => (it.minutes != null ? Number(it.minutes) : F(it).defaultMinutes ?? ({ person: 30 }[fk(it)] ?? 0));
-const occTitle = (o) => {
-  const k = fk(o.e);
-  if (k === 'session') return blockFor(o.e) ? o.e.title : `Work on ${parentOf(o.e, 'session-of')?.title || o.e.title}`;
-  if (k === 'gym') {
-    const lifts = of('lift').filter((l) => l.date === o.start.slice(0, 10));
-    const ses = sessionFor(o.start.slice(0, 10));
-    return lifts.length ? lifts.map((l) => l.title).join(', ') : `Gym${ses ? ' · ' + sesName(ses) : ''}`;
-  }
-  return o.e.title;
-};
-
-function dayEntries(ymd) {
-  const timed = [], anytime = [], allday = [];
-  const occs = occOn(ymd);
-  const extLinked = new Set();
-  for (const o of occs) {
-    if (o.e.data?.external) extLinked.add(o.e.title.toLowerCase() + '|' + ymd);
-  }
-  // Life events that mirror an imported calendar hide their twin, even when this occurrence was skipped.
-  for (const x of S.items) if (x.data?.ext_title && x.rrule && expandRule(x.rrule, x.date, ymd, ymd).length) extLinked.add(x.data.ext_title.toLowerCase() + '|' + ymd);
-  for (const e of eventsOn(ymd)) {
-    if (extLinked.has(e.title.toLowerCase() + '|' + ymd)) continue;
-    if (e.allDay) { allday.push(e); continue; }
-    const st = e.start.slice(0, 16);
-    timed.push({ type: 'ext', e, start: st, end: e.end && e.end.length > 10 ? e.end.slice(0, 16) : addMinutes(st, 60), title: e.title, area: 'events', color: e.color, loc: e.location });
-  }
-  for (const o of occs) {
-    const isGym = fk(o.e) === 'gym';
-    const dn = isGym ? of('lift').some((l) => l.date === ymd) : o.recurring ? o.done : done(o.e);
-    if (o.e.type === 'task' && o.recurring && coverTasks(o.e, o.key).length) continue; // that day's own task stands in for it
-    if (!o.timed || o.e.type === 'task') { anytime.push({ it: o.e, area: areaOf(o.e), o }); continue; }
-    timed.push({ type: 'occ', o, it: o.e, start: o.start, end: o.end, title: occTitle(o), area: areaOf(o.e), done: dn, loc: o.location, gym: isGym });
-  }
-  for (const f of of('friend')) {
-    if (!f.date) continue;
-    const every = EVERY_DAYS[f.data.every] || 7;
-    const t = today();
-    const logged = (f.data.log || []).some((l) => l.d === ymd);
-    const due = f.date.slice(0, 10);
-    const onCadence = ymd >= due && daysBetween(due, ymd) % every === 0;
-    const overdueToday = ymd === t && due < t;
-    if (!(logged || onCadence || overdueToday)) continue;
-    const title = `${f.data.action || 'Check in with'} ${f.title}`;
-    anytime.push({ it: f, area: areaOf(f) }); // check-ins are tasks: not on the timeline
-    void title;
-  }
-  // Tasks and dated things never sit on the timeline: only events do. A task gets a time block by being scheduled.
-  for (const it of itemsOn(ymd)) anytime.push({ it, area: areaOf(it) });
-  return { timed, anytime, allday };
-}
-
-const clock = (l) => { const h = Number(l.slice(11, 13)), m = l.slice(14, 16); return `${h % 12 || 12}${m !== '00' ? ':' + m : ''}`; };
-const ampm = (l) => (Number(l.slice(11, 13)) >= 12 ? 'pm' : 'am');
-// "3:30–5pm": the first am/pm is dropped when both ends share it.
-const timeRange = (a, b) => `${clock(a)}${ampm(a) === ampm(b) ? '' : ampm(a)}–${clock(b)}${ampm(b)}`;
-const entryAttrs = (e) => (e.type === 'ext' ? `data-ev="${S.events.indexOf(e.e)}" data-act="extEvent"` : e.gym ? `data-act="go" data-href="#/gym"` : `data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''} data-act="edit"`);
-
 // A short name for a location: the place's name, never the street address. "Campus Instructional Facility (CIF), 1405 W ..." -> "CIF".
 // Abbreviations come from the user's own vocabulary: place names and the short codes already typed into locations ("0027 CIF").
 let abbrCache = null;
@@ -606,95 +449,175 @@ function shortPlace(loc) {
   return first;
 }
 
-// One block shape for every timeline event: title, then time and a short place, all plain text.
-// Attached tasks sit on the block: before at the top, during on the right, after at the bottom.
-function streamRow0(e, att = {}) {
+
+// ---------- rows ----------
+function subline(it) {
+  const d = it.data || {};
+  const k = fk(it);
+  const bits = [];
+  if (k === 'application') bits.push(d.role);
+  if (k === 'interview') bits.push(d.type);
+  if (k === 'person') bits.push([d.role, d.company].filter(Boolean).join(' @ '));
+  if (k === 'startup') bits.push(d.contact);
+  if (k === 'project') bits.push(d.next);
+  if (k === 'pantry') bits.push(d.qty, d.where);
+  if (k === 'shop') bits.push(d.qty, d.priority && d.priority !== 'now' && d.priority);
+  if (k === 'food') bits.push(d.kcal != null && `${d.kcal} kcal`, ...['protein', 'carbs', 'fat'].map((m) => d[m] != null && `${d[m]}g ${m}`));
+  const course = parentOf(it, 'part-of');
+  if (course && k !== 'class' && !(S.tab === 'e' && course.id === S.entryId) && !(S.tab === 't' && tagLeaf(S.tagPath || '') === course.title)) bits.push(course.title);
+  if (d.location && !['pantry', 'shop'].includes(k)) bits.push(d.location);
+  if (k === 'friend') bits.push(d.last ? `talked ${daysBetween(d.last, today()) === 0 ? 'today' : daysBetween(d.last, today()) + 'd ago'}` : 'not logged yet');
+  if (it.rrule || repeatsAfter(it)) bits.push(repeatText(it));
+  if (it.type === 'task' && !it.form && S.tab === 'home') { const a = areaOf(it); if (!['other', 'events'].includes(a)) bits.push(areaLabel(a)); }
+  return bits.filter(Boolean).map(esc).join(' · ');
+}
+const noteLine = (it) => (notesOf(it) ? `<div class="note">${esc(String(notesOf(it)).split('\n')[0].slice(0, 110))}</div>` : '');
+function row(it, { showKind = false } = {}) {
+  const f = F(it);
+  const isD = done(it);
+  const check = f.check ? checkBtn(isD) : '';
+  const pill = f.statuses && !f.check
+    ? `<select class="pill st-${esc(it.status)}" data-act="status" aria-label="Status">${f.statuses.map((s) => `<option ${s === it.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+    : '';
+  const ss = sessionsOf(it.id);
+  const lt = prepTasks(it.id);
+  const tgt = beforeTarget(it);
+  const kids = it.type === 'thing' ? childrenOf(it.id).filter((x) => x.type === 'task') : [];
+  const prog = [
+    ss.length && `<span class="chip">${ss.filter(done).length}/${ss.length} sessions</span>`,
+    lt.length && `<span class="chip">${lt.filter(done).length}/${lt.length} before</span>`,
+    tgt && `<span class="chip">for ${esc(tgt.title)}</span>`,
+    kids.length && `<span class="chip">${kids.filter((x) => !done(x)).length} open</span>`,
+  ].filter(Boolean).join(' ');
+  const sub = [showKind ? `<span class="kind">${esc(f.label)}</span>` : '', dateChip(it), subline(it), prog].filter(Boolean).join(' ');
+  const fbtn = fk(it) === 'friend' ? `<button class="btn sm ghost" data-act="checkin" data-type="text">Checked in</button>` : '';
+  const page = it.type === 'thing' && ['project', 'course', 'person', 'startup', 'thing'].includes(fk(it));
+  const drag = it.date && !it.rrule && it.type !== 'log' ? `data-drag="item:${it.id}"` : '';
+  return `<div class="row ${isD ? 'done' : ''}" data-id="${it.id}" ${drag}>${check}<div class="main" data-act="${page ? 'open' : 'edit'}"><div class="t">${esc(it.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}${noteLine(it)}</div>${pill}${fbtn}</div>`;
+}
+function occListRow(o) {
+  const e = o.e;
+  return `<div class="row ${o.done ? 'done' : ''}" data-id="${e.id}" data-occ="${o.key}" data-drag="occ:${e.id}:${o.key}">${checkBtn(o.done, 'occToggle')}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind">${esc(F(e).label)}</span> ${esc(repeatText(e))}</div>${noteLine(e)}</div></div>`;
+}
+const section = (title, body, extra = '') => (body ? `<section><h2>${title}${extra}</h2>${body}</section>` : '');
+const list = (items, o) => (items.length ? `<div class="list">${items.map((i) => row(i, o)).join('')}</div>` : '');
+const empty = (msg) => `<p class="muted empty">${msg}</p>`;
+function subtabs(tabs) {
+  return `<div class="seg">${tabs.map(([k, l]) => `<a href="#/${S.tab}/${k}" class="${S.sub === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+}
+
+// ---------- the day ----------
+const DATED_THINGS = new Set(['person', 'startup', 'project', 'pantry']);
+function itemsOn(ymd) {
+  return S.items.filter((i) => i.date && !i.rrule && i.date.slice(0, 10) === ymd && i.type !== 'event' && i.type !== 'log' && fk(i) !== 'shop' && fk(i) !== 'friend'
+    && (i.type === 'task' || DATED_THINGS.has(fk(i))) && (fk(i) !== 'pantry' || i.status === 'in'));
+}
+const occOn = (ymd) => occurrences(S.items, ymd, ymd, S.forms);
+function sessionFor(ymd) {
+  const order = gym().order;
+  const lg = of('lift').find((l) => l.date === ymd && order.includes(l.data.session));
+  if (lg) return lg.data.session;
+  const t = today();
+  if (ymd < t) return null;
+  const loggedToday = of('lift').some((l) => l.date === t && order.includes(l.data.session));
+  let n = 0;
+  for (let d = loggedToday ? addDays(t, 1) : t; d < ymd; d = addDays(d, 1)) if (gymOn(d)) n++;
+  return order[(order.indexOf(nextSession()) + n + (loggedToday ? 1 : 0)) % order.length];
+}
+const durOf = (it) => (it.minutes != null ? Number(it.minutes) : F(it).defaultMinutes ?? ({ person: 30 }[fk(it)] ?? 0));
+const occTitle = (o) => {
+  const k = fk(o.e);
+  if (k === 'session') return `Work on ${parentOf(o.e, 'session-of')?.title || o.e.title}`;
+  if (k === 'gym') {
+    const lifts = of('lift').filter((l) => l.date === o.start.slice(0, 10));
+    const ses = sessionFor(o.start.slice(0, 10));
+    return lifts.length ? lifts.map((l) => l.title).join(', ') : `Gym${ses ? ' · ' + sesName(ses) : ''}`;
+  }
+  return o.e.title;
+};
+
+function dayEntries(ymd) {
+  const timed = [], anytime = [], allday = [];
+  const occs = occOn(ymd);
+  const extLinked = new Set();
+  for (const o of occs) {
+    if (o.e.data?.external) extLinked.add(o.e.title.toLowerCase() + '|' + ymd);
+  }
+  // Life events that mirror an imported calendar hide their twin, even when this occurrence was skipped.
+  for (const x of S.items) if (x.data?.ext_title && x.rrule && expandRule(x.rrule, x.date, ymd, ymd).length) extLinked.add(x.data.ext_title.toLowerCase() + '|' + ymd);
+  for (const e of eventsOn(ymd)) {
+    if (extLinked.has(e.title.toLowerCase() + '|' + ymd)) continue;
+    if (e.allDay) { allday.push(e); continue; }
+    const st = e.start.slice(0, 16);
+    timed.push({ type: 'ext', e, start: st, end: e.end && e.end.length > 10 ? e.end.slice(0, 16) : addMinutes(st, 60), title: e.title, area: 'events', color: e.color, loc: e.location });
+  }
+  for (const o of occs) {
+    const isGym = fk(o.e) === 'gym';
+    const dn = isGym ? of('lift').some((l) => l.date === ymd) : o.recurring ? o.done : done(o.e);
+    if (!o.timed || o.e.type === 'task') { anytime.push({ it: o.e, area: areaOf(o.e), o }); continue; }
+    timed.push({ type: 'occ', o, it: o.e, start: o.start, end: o.end, title: occTitle(o), area: areaOf(o.e), done: dn, loc: o.location, gym: isGym });
+  }
+  for (const f of of('friend')) {
+    if (!f.date) continue;
+    const every = EVERY_DAYS[f.data.every] || 7;
+    const t = today();
+    const logged = (f.data.log || []).some((l) => l.d === ymd);
+    const due = f.date.slice(0, 10);
+    const onCadence = ymd >= due && daysBetween(due, ymd) % every === 0;
+    const overdueToday = ymd === t && due < t;
+    if (!(logged || onCadence || overdueToday)) continue;
+    const title = `${f.data.action || 'Check in with'} ${f.title}`;
+    anytime.push({ it: f, area: areaOf(f) }); // check-ins are tasks: not on the timeline
+    void title;
+  }
+  for (const it of itemsOn(ymd)) {
+    if (isTimed(it.date) && it.type !== 'task') {
+      const dur = durOf(it);
+      timed.push({ type: 'item', it, start: it.date.slice(0, 16), end: addMinutes(it.date, dur), title: it.title, area: areaOf(it), done: done(it), loc: it.data.location, deadline: dur === 0 });
+    } else anytime.push({ it, area: areaOf(it) });
+  }
+  return { timed, anytime, allday };
+}
+
+const clock = (l) => { const h = Number(l.slice(11, 13)), m = l.slice(14, 16); return `${h % 12 || 12}${m !== '00' ? ':' + m : ''}`; };
+const ampm = (l) => (Number(l.slice(11, 13)) >= 12 ? 'pm' : 'am');
+const entryAttrs = (e) => (e.type === 'ext' ? `data-ev="${S.events.indexOf(e.e)}" data-act="extEvent"` : e.gym ? `data-act="go" data-href="#/gym"` : `data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''} data-act="edit"`);
+
+function streamRow(e) {
   const lb = e.loc && !e.done ? leaveBy(e.start, e.loc) : null;
   const closed = e.loc && openAt(e.loc, e.start) === false;
-  const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : timeRange(e.start, e.end);
-  const place = shortPlace(e.loc);
-  const nowL = att.now ? '<b class="now-l">Now</b> · ' : '';
-  const metaOf = (extra = '') => `<div class="s">${nowL}<span class="when">${when}</span>${place ? ` · <span class="where" title="${esc(e.loc)}">${esc(place)}</span>` : ''}${closed ? ' · closed then' : lb ? ` · ${esc(leaveText(e.start, e.loc))}` : ''}${extra}</div>`;
-  const cls = `row ev-b${att.now ? ' now' : ''}${e.done ? ' done' : ''}`;
-  const mid = (main, side = '') => `${att.top || ''}<div class="ev-m">${main}${att.during || ''}${side}</div>${att.bottom || ''}`;
-  if (e.parts) {
-    const k = esc(`${e.start}|${e.title}`);
-    const open = S.mgOpen?.has(`${e.start}|${e.title}`);
-    const parts = open ? `<div class="mg-parts">${e.parts.map((p) => `<button type="button" class="mg-p" ${entryAttrs(p)}>${timeRange(p.start, p.end)}</button>`).join(' ')}</div>` : '';
-    return `<div class="${cls}">${mid(`<div class="main" data-act="mergeToggle" data-k="${k}" aria-expanded="${!!open}"><div class="t">${esc(e.title)}</div>${metaOf(` · ×${e.parts.length} back to back`)}${parts}</div>`)}</div>`;
-  }
-  if (e.type === 'ext') return `<div class="${cls}" data-ev="${S.events.indexOf(e.e)}">${mid(`<div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`)}</div>`;
-  if (e.gym) return `<div class="${cls}" data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}">${mid(`<div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`)}</div>`;
+  const when = e.deadline ? `due ${fmtTime(e.start.slice(11, 16))}` : `${fmtTime(e.start.slice(11, 16))}–${fmtTime(e.end.slice(11, 16))}`;
+  const meta = [when, e.loc && `<span title="${esc(e.loc)}">${esc(shortPlace(e.loc))}</span>`, closed ? '<span class="chip late">closed then</span>' : lb && esc(leaveText(e.start, e.loc))].filter(Boolean).join(' · ');
+  const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
+  if (e.type === 'ext') return `<div class="row ev" data-ev="${S.events.indexOf(e.e)}"><span class="dot" style="background:${color}"></span><div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div><div class="s">${meta}${e.e.cal ? ' · ' + esc(e.e.cal) : ''}</div></div></div>`;
+  if (e.gym) return `<div class="row ev ${e.done ? 'done' : ''}" data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}"><span class="dot" style="background:${color}"></span><div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div></div></div>`;
   const it = e.it, f = F(it);
-  if (fk(it) === 'friend') return `<div class="${cls}" data-id="${it.id}" data-drag="item:${it.id}">${mid(`<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf()}</div>`, '<button class="tbtn" data-act="checkin" data-type="call">Done</button>')}</div>`;
+  if (fk(it) === 'friend') return `<div class="row" data-id="${it.id}" data-drag="item:${it.id}"><span class="dot" style="background:${color}"></span><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div></div><button class="btn sm ghost" data-act="checkin" data-type="call">Done</button></div>`;
   const occ = e.o?.recurring ? ` data-occ="${e.o.key}"` : '';
   const drag = e.o?.recurring ? `occ:${it.id}:${e.o.key}` : `item:${it.id}`;
   const canCheck = f.check || e.o?.recurring;
-  const chk = canCheck ? checkBtn(e.done, e.o?.recurring ? 'occToggle' : 'toggle') : '';
+  const chk = canCheck ? checkBtn(e.done, e.o?.recurring ? 'occToggle' : 'toggle') : `<span class="dot" style="background:${color}"></span>`;
+  const lt = prepTasks(it.id);
+  const extra = lt.length && !e.o?.recurring ? ` · <span class="chip">${lt.filter(done).length}/${lt.length} before</span>` : '';
+  const kind = fk(it) === 'session' ? 'Session' : f.label;
   const note = e.o?.notes ? `<div class="note">${esc(e.o.notes.split('\n')[0])}</div>` : noteLine(it);
-  let timer = '', act = '';
+  let timer = '';
   if (fk(it) === 'session') {
     const run = it.data.started ? Math.max(0, Math.round((new Date() - new Date(it.data.started)) / 60000)) : null;
-    if (it.data.actual != null) act = ` · ${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}`;
-    if (run != null) timer = `<span class="live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="tbtn stop" data-act="sessTimer">Stop</button>`;
-    else if (!e.done) timer = `<button class="tbtn" data-act="sessTimer">Start</button>`;
+    const act = it.data.actual != null ? ` · <span class="chip">${minText(Number(it.data.actual))} of ${minText(it.minutes || 60)}</span>` : '';
+    if (run != null) timer = `<span class="chip live">${minText(run + (Number(it.data.actual) || 0))}</span><button class="btn sm" data-act="sessTimer">Stop</button>`;
+    else if (!e.done) timer = `<button class="btn sm ghost" data-act="sessTimer">Start</button>`;
+    return `<div class="row ${e.done ? 'done' : ''}" data-id="${it.id}"${occ} data-drag="${drag}">${chk}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind" style="--kc:${color}">${esc(kind)}</span> ${meta}${act}</div>${note}</div>${timer}</div>`;
   }
-  return `<div class="${cls}" data-id="${it.id}"${occ} data-drag="${drag}">${mid(`<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div>${metaOf(act)}${note}</div>`, timer + chk)}</div>`;
-}
-// Tasks attached to an event: before, during, after. A recurring occurrence shows its own plus the series-wide ones.
-function hangsOf(it, o) {
-  const none = { before: [], during: [], after: [] };
-  if (!it || it.type !== 'event') return none;
-  const key = o?.recurring ? o.key : null;
-  const get = (type) => {
-    const ls = [...S.L.inOcc(it.id, type, key), ...(key ? S.L.inOcc(it.id, type, null) : [])];
-    const ts = ls.map((l) => byId(l.from_id)).filter((t) => t && t.type === 'task');
-    return [...new Map(ts.map((t) => [t.id, t])).values()].sort(sortDate);
-  };
-  const h = { before: get('before'), during: get('during'), after: get('after') };
-  const p = fk(it) === 'session' ? parentOf(it, 'session-of') : null;
-  if (p && p.type === 'task' && !blockFor(it) && !h.during.some((x) => x.id === p.id)) h.during.unshift(p);
-  return h;
-}
-const hangChip = (t) => `<button type="button" class="hang${done(t) ? ' done' : ''}" data-act="hang" data-tid="${t.id}" title="Tap: done or not done. Hold: open">${esc(t.title)}</button>`;
-function attLine(label, xs, cls) {
-  if (!xs.length) return '';
-  const shown = xs.slice(0, 5).map(hangChip).join(', ');
-  const more = xs.length > 5 ? `, <button type="button" class="hang more" data-act="edit">${xs.length - 5} more</button>` : '';
-  return `<div class="att ${cls}">${label}: ${shown}${more}</div>`;
-}
-function streamRow(e, now = false) {
-  if (e.type === 'ext' || e.parts) return streamRow0(e, { now });
-  const h = hangsOf(e.it, e.o);
-  return streamRow0(e, { now, top: attLine('Before', h.before, 'att-b'), during: attLine('During', h.during, 'att-d'), bottom: attLine('After', h.after, 'att-a') });
-}
-// Back-to-back copies of one thing (same title and place, each starting when the last ends) read as one block.
-function mergeRuns(sorted) {
-  const plain = (e) => !e.deadline && !e.gym && (e.type === 'ext' || (fk(e.it) !== 'session' && !Object.values(hangsOf(e.it, e.o)).flat().length && !e.o?.notes && !notesOf(e.it)));
-  const out = [];
-  const left = [...sorted];
-  while (left.length) {
-    const first = left.shift();
-    const run = [first];
-    if (plain(first)) {
-      for (let i = 0; i < left.length;) {
-        const x = left[i], last = run.at(-1);
-        if (x.start > last.end) break;
-        if (x.start === last.end && plain(x) && x.type === first.type && x.title === first.title && (x.loc || '') === (first.loc || '') && x.area === first.area && (x.color || '') === (first.color || '') && !!x.done === !!first.done) { run.push(x); left.splice(i, 1); }
-        else i++;
-      }
-    }
-    out.push(run.length > 1 ? { ...first, end: run.at(-1).end, parts: run } : first);
-  }
-  return out.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  return `<div class="row ${e.done ? 'done' : ''}" data-id="${it.id}"${occ} data-drag="${drag}">${chk}<div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s"><span class="kind" style="--kc:${color}">${esc(kind)}</span> ${meta}${extra}</div>${note}</div></div>`;
 }
 function stream(timed) {
   if (!timed.length) return '';
-  const sorted = mergeRuns([...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end)));
+  const sorted = [...timed].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   const now = localIso(new Date());
   const showNow = sorted[0].start.slice(0, 10) === today();
   const endOf = (e) => (e.deadline || e.end < e.start ? e.start : e.end);
-  // Group things that overlap (or start at the same minute): they stay separate cards, joined by one bracket.
+  // Group things that overlap (or start at the same minute) into one cluster.
   const groups = [];
   for (const e of sorted) {
     const g = groups.at(-1);
@@ -702,16 +625,32 @@ function stream(timed) {
     else groups.push({ start: e.start, end: endOf(e), items: [e] });
   }
   let placed = !showNow;
-  // Now: the current event's block is marked; between events, one thin line with the time.
-  const nowRow = () => { placed = true; return `<div class="tl-now"><span>Now ${fmtTime(now.slice(11, 16))}</span></div>`; };
+  const nowRow = () => { placed = true; return `<div class="tl-now"><span>${fmtTime(now.slice(11, 16))}</span></div>`; };
   const inside = (e) => showNow && !e.deadline && e.start <= now && now < e.end;
-  const card = (e) => { const n = inside(e); if (n) placed = true; return streamRow(e, n); };
-  const tlRow = (e, same = false) => `<div class="tl-row"><div class="tl-t">${same ? '' : `${clock(e.start)}${ampm(e.start)}`}</div><div class="tl-c">${card(e)}</div></div>`;
-  return `<div class="tl">${groups.map((g) => {
-    const lead = !placed && g.start > now ? nowRow() : '';
-    if (g.items.length === 1) return lead + tlRow(g.items[0]);
-    return `${lead}<div class="ovl"><div class="ovl-h">${g.items.length} overlapping</div>${g.items.map((e, i) => tlRow(e, i > 0 && e.start === g.items[i - 1].start)).join('')}</div>`;
-  }).join('')}${!placed ? nowRow() : ''}</div>`;
+  const badge = () => `<span class="now-badge">${fmtTime(now.slice(11, 16))}</span>`;
+  const single = (e) => {
+    if (!inside(e)) return streamRow(e);
+    placed = true;
+    const span = new Date(e.end) - new Date(e.start);
+    const pct = Math.max(4, Math.min(96, ((new Date(now) - new Date(e.start)) / span) * 100));
+    return `<div class="now-in" style="--p:${pct.toFixed(1)}%">${streamRow(e)}<i class="now-tick"></i>${badge()}</div>`;
+  };
+  const mins = (l) => new Date(l).getTime() / 60000;
+  const cluster = (g) => {
+    const t0 = mins(g.start), span = Math.max(1, mins(g.end) - t0);
+    const pct = (l) => Math.max(0, Math.min(100, ((mins(l) - t0) / span) * 100));
+    const nowIn = showNow && g.start <= now && now < g.end;
+    if (nowIn) placed = true;
+    const same = g.items.every((e) => e.start === g.start);
+    const head = `<div class="cl-h"><b>${fmtTime(g.start.slice(11, 16))}–${fmtTime(g.end.slice(11, 16))}</b><span>${g.items.length} ${same ? 'at once' : 'overlapping'}</span>${nowIn ? badge() : ''}</div>`;
+    const rows = g.items.map((e) => {
+      const l = pct(e.start), w = Math.max(e.deadline ? 0 : 2, pct(endOf(e)) - l);
+      const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
+      return `<div class="cl-i ${inside(e) ? 'live' : ''} ${e.done ? 'done' : ''}">${streamRow(e)}<div class="trk" aria-hidden="true"><span class="${e.deadline ? 'pt' : ''}" style="left:${l.toFixed(1)}%;width:${w.toFixed(1)}%;--bc:${color}"></span>${nowIn ? `<i style="left:${pct(now).toFixed(1)}%"></i>` : ''}</div></div>`;
+    }).join('');
+    return `<div class="cluster ${nowIn ? 'live' : ''}">${head}${rows}</div>`;
+  };
+  return `<div class="tl">${groups.map((g) => `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed ? nowRow() : ''}</div>`;
 }
 
 // One week navigator for every area. It moves S.day, which every dated view reads.
@@ -754,71 +693,24 @@ function weekBar() {
     return `<button class="wd ${d === S.day ? 'on' : ''} ${d === t ? 'is-today' : ''}" data-act="pickDay" data-d="${d}"><small>${new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' })}</small><b>${Number(d.slice(8))}</b><i class="${n ? 'has' : ''}"></i></button>`;
   }).join('')}<button class="wk-nav" data-act="wknav" data-n="7" aria-label="Next week">›</button></div>`;
 }
-// Coming up after the day on screen, with prep still open: one card per event or occurrence (that day's cards carry their own tabs).
-function prepCard(fromDay, skip = new Set()) {
+// When "before" tasks are due (same rule as the server's prepAt).
+function prepDay(it, date = it.date) {
+  if (!date) return null;
+  const pl = it.data?.prep_lead || 'night';
+  if (pl === 'night') return addDays(date, -1);
+  if (pl === 'morning') return date.slice(0, 10);
+  const moment = isTimed(date) ? date.slice(0, 16) : `${date}T09:00`;
+  return addMinutes(moment, -Number(pl)).slice(0, 10);
+}
+function prepCard(fromDay) {
   const lim = addDays(fromDay, 3);
-  const cards = [];
-  for (const o of occurrences(S.items.filter((i) => i.type === 'event'), addDays(fromDay, 1), lim, S.forms)) {
-    if (o.done || (!o.recurring && done(o.e))) continue;
-    const ts = prepTasks(o.e.id, o.recurring ? o.key : null);
-    if (ts.some((x) => !done(x) && !skip.has(x.id))) cards.push({ e: o.e, key: o.recurring ? o.key : null, start: o.start, ts });
-  }
-  for (const i of S.items) if (i.type === 'thing' && i.date && !done(i) && i.date.slice(0, 10) > fromDay && i.date.slice(0, 10) <= lim && prepTasks(i.id).some((x) => !done(x))) cards.push({ e: i, key: null, start: i.date, ts: prepTasks(i.id) });
-  return cards.sort((a, b) => a.start.localeCompare(b.start)).map((c) => `<div class="prep">
-      <div class="prep-h" data-id="${c.e.id}" ${c.key ? `data-occ="${c.key}"` : ''} data-act="edit"><b>Before ${esc(c.e.title)}</b>, ${esc(fmtDate(c.start))}</div>
-      ${c.ts.map((x) => `<label class="pitem ${done(x) ? 'done' : ''}" data-id="${x.id}"><input type="checkbox" data-act="taskCheck" ${done(x) ? 'checked' : ''}><span>${esc(x.title)}</span></label>`).join('')}
+  const parents = S.items.filter((i) => i.date && !i.rrule && !done(i) && i.date.slice(0, 10) >= fromDay && i.date.slice(0, 10) <= lim && prepTasks(i.id).some((x) => !done(x))).sort(sortDate);
+  return parents.map((p) => `<div class="prep">
+      <div class="prep-h" data-id="${p.id}" data-act="edit"><span>${icon('bag', 17)}<b>${esc(p.title)}</b></span><span class="chip soon">${esc(fmtDate(p.date))}</span></div>
+      ${prepTasks(p.id).map((x) => `<label class="pitem ${done(x) ? 'done' : ''}" data-id="${x.id}"><input type="checkbox" data-act="taskCheck" ${done(x) ? 'checked' : ''}><span>${esc(x.title)}</span></label>`).join('')}
     </div>`).join('');
 }
 
-const XL = '(min-width: 1600px)';
-// Now and next, as two plain lines at the top of home. Each opens its event.
-function nowNext() {
-  const now = localIso(new Date()), t = today();
-  const run = (d) => mergeRuns(dayEntries(d).timed.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))).filter((e) => !e.done && !e.deadline);
-  const todays = run(t);
-  const cur = todays.filter((e) => e.start <= now && now < e.end);
-  const next = todays.find((e) => e.start > now);
-  const attrs = (e) => entryAttrs(e.parts ? e.parts.find((p) => p.start <= now && now < p.end) || e.parts[0] : e);
-  const at = (l) => fmtTime(l.slice(11, 16));
-  const place = (e) => (e.loc ? `, ${esc(shortPlace(e.loc))}` : '');
-  const leave = (e) => { const t = e.loc ? leaveText(e.start, e.loc) : ''; return t ? `, ${esc(t)}` : ''; };
-  const c = cur[0];
-  const nowL = c
-    ? `<p class="nn-l" ${attrs(c)}><b>Now:</b> ${esc(c.title)}, until ${at(c.end)}${place(c)}${cur.length > 1 ? ` (and ${cur.length - 1} more)` : ''}</p>`
-    : '<p class="nn-l"><b>Now:</b> Nothing now</p>';
-  let nextL;
-  if (next) nextL = `<p class="nn-l" ${attrs(next)}><b>Next:</b> ${esc(next.title)} at ${at(next.start)} (${esc(relTime(next.start))})${place(next)}${leave(next)}</p>`;
-  else {
-    const tm = run(addDays(t, 1))[0];
-    nextL = `<p class="nn-l"${tm ? ` ${attrs(tm)}` : ''}><b>Next:</b> Nothing else today${tm ? `. Tomorrow: ${esc(tm.title)} at ${at(tm.start)}${place(tm)}` : ''}</p>`;
-  }
-  return `<div class="nn">${nowL}${nextL}</div>`;
-}
-// Everything on one page, unorganized, so the user can decide the layout.
-function viewAll() {
-  const keepSub = S.sub, keepTab = S.tab;
-  const part = (title, fn) => {
-    let html;
-    try { html = fn(); } catch (e) { html = `<p class="warn small">${esc(title)}: ${esc(e.message)}</p>`; }
-    return `<section class="all-part"><h2 class="all-h">${title}</h2>${html}</section>`;
-  };
-  const sub = (tab, key, fn) => () => { S.tab = tab; S.sub = key; try { return fn(); } finally { S.tab = keepTab; S.sub = keepSub; } };
-  const out = [
-    part('Day (timeline, due, anytime)', () => viewHome()),
-    part('Overview', () => overview(S.day)),
-    part('Tasks', () => viewTasks()),
-    part('Gym: today', sub('gym', 'today', viewGym)), part('Gym: weight', sub('gym', 'body', viewGym)), part('Gym: plan', sub('gym', 'plan', viewGym)), part('Gym: history', sub('gym', 'log', viewGym)),
-    part('Food: today / calories', sub('food', 'today', viewFood)), part('Food: can make', sub('food', 'cook', viewFood)), part('Food: on hand', sub('food', 'have', viewFood)), part('Food: shopping', sub('food', 'buy', viewFood)), part('Food: recipes', sub('food', 'meals', viewFood)),
-    part('Jobs: pipeline', sub('jobs', 'pipeline', viewJobs)), part('Jobs: OAs / interviews', sub('jobs', 'events', viewJobs)), part('Jobs: startups', sub('jobs', 'startups', viewJobs)), part('Jobs: people', sub('jobs', 'people', viewJobs)), part('Jobs: playbook', sub('jobs', 'playbook', viewJobs)),
-    part('School: due', sub('school', 'due', viewSchool)), part('School: classes', sub('school', 'classes', viewSchool)), part('School: week', sub('school', 'week', viewSchool)),
-    part('Projects', sub('projects', null, viewProjects)),
-    part('Social', sub('social', null, viewSocial)),
-    part('Goals', sub('goals', null, viewGoals)),
-    part('Places', sub('places', null, viewPlaces)),
-    part('Month', sub('calendar', null, viewCalendar)),
-  ];
-  return `<p class="small muted">Everything in one place. Tell Claude how to organize it.</p>${out.join('')}`;
-}
 function viewHome() {
   const d = S.day;
   ensureEvents(addDays(weekStart(d), -1), addDays(weekStart(d), 15));
@@ -826,47 +718,37 @@ function viewHome() {
   const cur = !wide && S.view === 'overview' ? 'overview' : 'list';
   const viewSeg = wide ? '' : `<div class="vseg">${[['list', 'Day'], ['overview', 'Overview']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}</div>`;
   const errs = S.eventErrors.map((e) => `<p class="warn small">${esc(e)}</p>`).join('');
-  const nn = nowNext();
-  if (cur === 'overview') return `${nn}${weekBar()}${viewSeg}${overview(d)}${errs}`;
+  if (cur === 'overview') return `${weekBar()}${viewSeg}${overview(d)}${errs}`;
 
-  const cat = wide ? 'all' : S.cat || 'all';
+  const cat = S.cat || 'all';
   const { timed, anytime, allday } = dayEntries(d);
   const keep = (a) => cat === 'all' || a === cat;
   const tm = timed.filter((e) => keep(e.area));
-  // Tasks already hanging on one of the day's event cards (or that a card is the time block for) are not listed again.
-  const hung = new Set(tm.flatMap((e) => (e.it ? [...Object.values(hangsOf(e.it, e.o)).flat().map((x) => x.id), blockFor(e.it)?.id] : [])).filter(Boolean));
-  const an = anytime.filter((e) => keep(e.area) && !hung.has(e.it.id));
+  const an = anytime.filter((e) => keep(e.area));
   const t = today();
   const overdue = d === t ? S.items.filter((i) => i.date && !i.rrule && i.date.slice(0, 10) < t && !done(i) && (i.type === 'task' || ['person', 'startup', 'project', 'interview', 'chat'].includes(fk(i))) && fk(i) !== 'shop' && keep(areaOf(i)) && !beforeTarget(i)).sort(sortDate) : [];
-  const someday = d === t && cat === 'all' ? S.items.filter((i) => i.type === 'task' && !i.form && !i.date && !done(i) && !beforeTarget(i) && !parentOf(i) && !hung.has(i.id)) : [];
+  const someday = d === t && cat === 'all' ? S.items.filter((i) => i.type === 'task' && !i.form && !i.date && !done(i) && !beforeTarget(i) && !parentOf(i)) : [];
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
   const pills = cat === 'all' && allday.length ? `<div class="pills">${allday.map((e) => `<button class="pill-ev" data-ev="${S.events.indexOf(e)}" data-act="extEvent" style="--bc:${esc(e.color || 'var(--cal)')}">${esc(e.title)}</button>`).join('')}</div>` : '';
   const sectionLink = cat !== 'all' ? `<a class="open-sec" href="#/${areaHref(cat)}">Open ${esc(areaLabel(cat))} ›</a>` : '';
-  const listed = new Set(an.map((x) => x.it.id)); // prep tasks already in today's Due list are not carded again
-  const prep = cat === 'all' ? prepCard(d, listed) : '';
+  const prep = cat === 'all' ? prepCard(d) : '';
   const body = stream(tm);
-  const dayTop = `${cats}${pills}${wide ? '' : prep}
-    ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}`;
-  const taskHtml = `${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
+  const dayHtml = `${cats}${pills}${wide ? '' : prep}
+    ${body || (an.length || overdue.length ? '' : `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`)}
+    ${section('<span class="late-t">Overdue</span>', list(overdue, { showKind: true }))}
     ${section('Due', anRows(an.filter((x) => x.it.type === 'task')), ` <a class="h-link" href="#/tasks">All tasks ›</a>`)}
     ${section('Anytime', anRows(an.filter((x) => x.it.type !== 'task')))}
-    ${section('Someday', list(someday))}`;
-  const dayHtml = `${dayTop}${taskHtml}${sectionLink}${errs}`;
-  // Desktop: one focus. Now and next, then the day; today's tasks beside it; areas are a quiet list.
-  if (wide) {
-    const main = `<div class="hw-day">${pills}${body || `<p class="empty">Nothing ${d === t ? 'on the calendar today' : 'on this day'}</p>`}${errs}</div>`;
-    const tasks = taskHtml.trim() || `<section><h2>Due</h2>${empty('Nothing due.')}</section>`;
-    if (window.matchMedia(XL).matches) return `${nn}${weekBar()}<div class="home-wide cols3">${main}<div class="hw-tasks">${tasks}</div><aside class="hw-side">${overview(d, true, listed)}</aside></div>`;
-    return `${nn}${weekBar()}<div class="home-wide">${main}<aside class="hw-side"><div class="hw-tasks">${tasks}</div>${overview(d, true, listed)}</aside></div>`;
-  }
-  return `${nn}${weekBar()}${viewSeg}${dayHtml}`;
+    ${section('Someday', list(someday))}
+    ${sectionLink}${errs}`;
+  if (wide) return `${weekBar()}<div class="home-wide"><div class="hw-day">${dayHtml}</div><aside class="hw-side">${overview(d)}</aside></div>`;
+  return `${weekBar()}${viewSeg}${dayHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
 
 // ---------- tasks: every open task by due date ----------
 function nextOcc(e) {
   const t = today();
-  const os = occurrences([e], addDays(t, -14), addDays(t, 60), S.forms).filter((o) => !o.done && !(e.type === 'task' && coverTasks(e, o.key).length));
+  const os = occurrences([e], addDays(t, -14), addDays(t, 60), S.forms).filter((o) => !o.done);
   return os.find((o) => o.start.slice(0, 10) >= t) || os[os.length - 1] || null;
 }
 function viewTasks() {
@@ -884,21 +766,18 @@ function viewTasks() {
   const groups = [['<span class="late-t">Overdue</span>', (d) => d && d.slice(0, 10) < t], ['Today', (d) => d && d.slice(0, 10) === t], ['Tomorrow', (d) => d && d.slice(0, 10) === addDays(t, 1)],
     ['This week', (d) => d && d.slice(0, 10) <= wkEnd], ['Later', (d) => !!d], ['No date', () => true]];
   const used = new Set();
-  const parts = groups.map(([h, test]) => {
+  const out = groups.map(([h, test]) => {
     const g = rows.filter((r) => !used.has(r) && test(r.d)).sort((a, b) => a.d.localeCompare(b.d));
     g.forEach((r) => used.add(r));
     return g.length ? section(h, `<div class="list">${g.map((r) => r.html).join('')}</div>`) : '';
-  });
-  // Wide windows: what is due now on the left, everything later on the right.
-  const soon = parts.slice(0, 3).join(''), later = parts.slice(3).join('');
-  const out = soon && later ? `<div class="tk"><div>${soon}</div><div>${later}</div></div>` : soon + later;
+  }).join('');
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
   return cats + (out || empty('Nothing to do.'));
 }
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
-const ring = (frac, label) => `<b class="ring">${label}</b>`;
-function overview(d, compact = false, skip = new Set()) {
+const ring = (frac, label, color) => `<div class="ring" ${color ? `style="--rc:${color}"` : ''}><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="rt"/>${frac > 0 ? `<circle cx="18" cy="18" r="15" class="rv" stroke-dasharray="${(Math.min(1, frac) * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/>` : ''}</svg><b>${label}</b></div>`;
+function overview(d) {
   const t = today();
   const lifts = of('lift');
   const logged = lifts.some((l) => l.date === d);
@@ -916,8 +795,8 @@ function overview(d, compact = false, skip = new Set()) {
   const due = of('assignment').filter((a) => !done(a) && a.date && a.date.slice(0, 10) >= d && a.date.slice(0, 10) <= addDays(d, 7)).sort(sortDate);
   const { timed, anytime } = dayEntries(d);
   const count = timed.length + anytime.length;
-  const hero = '';
-  const heroAlt = `<p class="ov-sum">${esc(fmtDate(d))}: ${count ? `${count} thing${count > 1 ? 's' : ''}` : 'nothing planned'}${timed.length ? ', ' + esc(timed.sort((a, b) => a.start.localeCompare(b.start))[0].title) + ' first' : ''}</p>`;
+  const hero = d === t ? nextUp() : '';
+  const heroAlt = !hero ? `<div class="nextup" style="--c:var(--ink)"><span class="nu-k">${esc(fmtDate(d))}</span><span class="nu-t">${count ? `${count} thing${count > 1 ? 's' : ''}` : 'Nothing planned'}</span><span class="nu-s">${timed.length ? esc(timed.sort((a, b) => a.start.localeCompare(b.start))[0].title) + ' first' : ''}</span></div>` : '';
   const goals = of('goal').filter((x) => !done(x)).slice(0, 4);
   const goalStrip = goals.length ? `<a class="gstrip" href="#/goals">${goals.map((x) => { const p = goalProgress(x); return `<span class="gs"><span class="gs-t">${esc(x.title)}</span><span class="gbar"><span style="width:${p.pct}%"></span></span></span>`; }).join('')}</a>` : `<a class="gstrip empty-g" href="#/goals">Set goals ›</a>`;
   const cal = calToday(d);
@@ -937,24 +816,6 @@ function overview(d, compact = false, skip = new Set()) {
     const up = occurrences(S.items.filter((x) => hasTag(x, a.key)), d, addDays(d, 7), S.forms).length;
     return `<a class="bx" href="#/${areaHref(a.key)}"><span class="bk"><i style="background:${colorOf(a.key)}"></i>${esc(a.label)}</span><span class="bv">${open} open</span><span class="bs">${up} event${up === 1 ? '' : 's'} this week</span></a>`;
   });
-  if (compact) {
-    const act = projs.filter((p) => p.status === 'active').length;
-    const checkins = of('friend').filter((f) => nextCheckin(f) && nextCheckin(f).slice(0, 10) <= d).length;
-    const stat = {
-      gym: `${logged ? 'Done' : g && ses ? esc(gym().short?.[ses] || sesName(ses)) : 'Rest'} · ${weekLifts}/${planned} this week`,
-      food: `${Math.abs(cal.target - cal.kcal)} kcal ${cal.kcal > cal.target ? 'over' : 'left'}`,
-      jobs: jobsUp[0] ? `${esc(jobsUp[0].title)} ${esc(fmtDate(jobsUp[0].date))}` : `${counts[0]} applied`,
-      school: `${due.length} due this week`,
-      projects: `${act} active`,
-      social: checkins ? `${checkins} to check in` : `${hangoutsSince(ws, addDays(ws, 6))} hangouts this week`,
-      goals: goals.length ? `${goals.length} active` : '',
-    };
-    const rows = areaList().filter((a) => a.key !== 'places').map((a) => {
-      const st = stat[a.key] ?? (a.query ? `${viewItems(a.key).filter((x) => !done(x)).length}` : `${S.items.filter((x) => hasTag(x, a.key) && x.type === 'task' && !done(x)).length} open`);
-      return `<a class="arow" href="#/${areaHref(a.key)}"><i style="background:${colorOf(a.key)}"></i><b>${esc(a.label)}</b><span>${st}</span></a>`;
-    }).join('');
-    return `<nav class="alist" aria-label="Areas">${rows}</nav>${prepCard(d, skip)}`;
-  }
   const order = areaList().map((a) => tiles[a.key]).filter(Boolean);
   return `${hero || heroAlt}
     ${goalStrip}
@@ -969,6 +830,27 @@ function relTime(local) {
   if (mins < 60 * 24) return `in ${Math.floor(mins / 60)}h${mins % 60 ? ' ' + (mins % 60) + 'm' : ''}`;
   return fmtDate(local);
 }
+function nextUp() {
+  const now = localIso(new Date());
+  const t = today();
+  const cands = [];
+  for (const d of [t, addDays(t, 1)]) for (const e of dayEntries(d).timed) if (e.start > now && !e.done) cands.push(e);
+  cands.sort((a, b) => a.start.localeCompare(b.start));
+  const first = cands[0];
+  if (!first) return '';
+  let end = first.end > first.start ? first.end : addMinutes(first.start, 30);
+  const group = [];
+  for (const c of cands) if (c.start < end || c.start === first.start) { group.push(c); const ce = c.end > c.start ? c.end : addMinutes(c.start, 30); if (ce > end) end = ce; }
+  const col = (e) => (e.type === 'ext' && e.color ? e.color : colorOf(e.area));
+  const lb = (e) => { const t = e.loc ? leaveText(e.start, e.loc) : ''; return t ? ` · ${esc(t)}` : ''; };
+  if (group.length === 1) {
+    return `<div class="nextup" ${entryAttrs(first)} style="--c:${col(first)}"><span class="nu-k">Next up · ${esc(relTime(first.start))}</span><span class="nu-t">${esc(first.title)}</span><span class="nu-s">${esc(fmtDate(first.start))}${first.loc ? ' · ' + esc(first.loc) : ''}${lb(first)}</span></div>`;
+  }
+  const same = group.every((g) => g.start === first.start);
+  return `<div class="nextup multi"><span class="nu-k">Next up · ${esc(relTime(first.start))} · ${group.length} ${same ? 'at once' : 'overlapping'}</span>
+    ${group.map((g) => `<div class="nu-item" ${entryAttrs(g)}><i style="background:${col(g)}"></i><span class="nu-it">${esc(g.title)}</span><span class="nu-is">${esc(fmtTime(g.start.slice(11, 16)))}${g.end > g.start ? '–' + esc(fmtTime(g.end.slice(11, 16))) : ''}${g.loc ? ' · ' + esc(g.loc) : ''}${lb(g)}</span></div>`).join('')}</div>`;
+}
+
 function viewCalendar() {
   const t = today();
   S.calMonth ||= S.day.slice(0, 7);
@@ -1065,7 +947,7 @@ async function quickAdd(raw) {
     const q = parseQuick(tp.rest || tp.t.data.title || tp.t.title, { ...quickCtx(), form: tp.t.data.form || 'task' });
     const tags = [...new Set([...(tp.t.data.tags || []), ...q.tags])];
     const made = await create({ type: q.type, form: q.form, title: tp.rest ? q.title : tp.t.data.title || tp.t.title, date: q.date || S.day, minutes: q.minutes ?? tp.t.data.minutes ?? null, tags, notes: tp.t.data.notes || null, data: { ...q.data, ...(tp.t.data.before?.length ? { prep_lead: 'night' } : {}) }, links: q.parent ? [{ type: q.parent.type, to: q.parent.id }] : [] });
-    for (const title of tp.t.data.before || []) await create({ type: 'task', title, tags: made.tags, date: prepFor(made, made.date), links: [{ type: 'before', to: made.id, occ: made.rrule ? made.date?.slice(0, 10) : null }] });
+    for (const title of tp.t.data.before || []) await create({ type: 'task', title, tags: made.tags, date: prepDay(made), links: [{ type: 'before', to: made.id }] });
     await applyTemplate(tp.t, made);
     return made;
   }
@@ -1074,8 +956,7 @@ async function quickAdd(raw) {
   if (p.type === 'log' && S.day !== today() && p.date) p.date = S.day + p.date.slice(10);
   if (p.prep.length) p.data.prep_lead = 'night';
   const made = await create({ type: p.type, form: p.form, title: p.title, status: p.status, date: p.date, minutes: p.minutes, rrule: p.rrule, tags: p.tags, data: p.data, links: p.parent ? [{ type: p.parent.type, to: p.parent.id }] : [] });
-  // "- bring X": prep tasks before it (its first occurrence if it repeats).
-  for (const t of p.prep) await create({ type: 'task', title: t, tags: made.tags, date: prepFor(made, made.date), links: [{ type: 'before', to: made.id, occ: made.rrule ? made.date?.slice(0, 10) : null }] });
+  for (const t of p.prep) await create({ type: 'task', title: t, tags: made.tags, date: prepDay(made), links: [{ type: 'before', to: made.id }] });
   return made;
 }
 
@@ -1360,8 +1241,7 @@ function viewJobs() {
     return `${tabs}${pace}${list(st.filter((s) => !done(s))) || empty('None yet.')}${section('Closed', list(st.filter(done)))}`;
   }
   if (S.sub === 'people') {
-    const nextOf = (p) => relatedTasks(p.id)[0]?.date || p.date || '9999';
-    const ps = of('person').sort((a, b) => nextOf(a).localeCompare(nextOf(b)));
+    const ps = of('person').sort(sortDate);
     return `${tabs}${pace}${list(ps.filter((s) => !done(s))) || empty('None yet.')}${section('Talked to', list(ps.filter(done)))}`;
   }
   return `${tabs}
@@ -1602,14 +1482,11 @@ function viewEntry(id) {
   const e = byId(id);
   if (!e) return empty('Not found.');
   const f = F(e);
-  const groups = {}, occOf = new Map();
-  const add = (k, o, occ) => { (groups[k] ||= []).push(o); if (occ) occOf.set(o.id + k, occ); };
-  for (const l of outLinks(e.id)) { const o = byId(l.to_id); if (o) add(LINK_TYPES[l.type]?.[0] || l.type, o, l.to_occ && occLabel(o, l.to_occ)); }
-  for (const l of inLinks(e.id)) { const o = byId(l.from_id); if (o && !(l.type === 'about' && o.type === 'task' && e.type === 'thing')) add(LINK_TYPES[l.type]?.[2] || l.type, o, l.to_occ && occLabel(e, l.to_occ)); }
-  // A thing's tasks: its parts plus tasks about it ("DM Ada Lovelace" on a person).
-  const parts = [...(groups.Parts || []), ...(e.type === 'thing' ? relatedTasks(e.id).concat(inLinks(e.id, 'about').map((l) => byId(l.from_id)).filter((x) => x && x.type === 'task' && done(x))) : [])];
+  const groups = {};
+  for (const l of outLinks(e.id)) { const o = byId(l.to_id); if (o) (groups[LINK_TYPES[l.type]?.[0] || l.type] ||= []).push(o); }
+  for (const l of inLinks(e.id)) { const o = byId(l.from_id); if (o) (groups[LINK_TYPES[l.type]?.[1] || l.type] ||= []).push(o); }
+  const parts = groups.Parts || [];
   delete groups.Parts;
-  const glist = (k, xs) => `<div class="list">${xs.map((o) => row(o, { showKind: true, extra: occOf.has(o.id + k) ? `<span class="chip">${esc(occOf.get(o.id + k))}</span>` : '' })).join('')}</div>`;
   const meets = parts.filter((x) => x.type === 'event' && x.rrule);
   const tasks = parts.filter((x) => x.type === 'task');
   const other = parts.filter((x) => !meets.includes(x) && !tasks.includes(x));
@@ -1617,8 +1494,7 @@ function viewEntry(id) {
   const open = tasks.filter((x) => !done(x)).sort(sortDate), fin = tasks.filter(done);
   const ctl = f.check ? checkBtn(done(e)) : f.statuses ? `<select class="pill st-${esc(e.status)}" data-act="status" aria-label="Status">${f.statuses.map((x) => `<option ${x === e.status ? 'selected' : ''}>${x}</option>`).join('')}</select>` : '';
   const prog = tasks.length ? `<div class="eprog"><span class="gbar"><span style="width:${Math.round((fin.length / tasks.length) * 100)}%"></span></span><span>${fin.length}/${tasks.length} done${open[0]?.date ? ' · next ' + esc(fmtDate(open[0].date)) : ''}</span></div>` : '';
-  const sched = e.type === 'task' && !e.rrule && !done(e) && fk(e) !== 'shop' ? `<button class="btn sm ghost" data-act="schedule" data-eid="${e.id}">Schedule it</button>` : '';
-  return `<div class="ehead" data-id="${e.id}"><div class="eh-top">${ctl}<span class="eh-k">${[e.date && esc(fmtDate(e.date)), e.rrule && esc(describeRule(e.rrule))].filter(Boolean).join(' · ') || esc(f.label)}</span>${sched}<button class="btn sm ghost" data-act="links" data-eid="${e.id}">Attach</button><button class="btn sm ghost" data-act="edit">Edit</button></div>
+  return `<div class="ehead" data-id="${e.id}"><div class="eh-top">${ctl}<span class="eh-k">${[e.date && esc(fmtDate(e.date)), e.rrule && esc(describeRule(e.rrule))].filter(Boolean).join(' · ') || esc(f.label)}</span><button class="btn sm ghost" data-act="edit">Edit</button></div>
       ${prog}
       ${(() => { const tt = sessTotals(e.id); return tt ? `<div class="eprog"><span class="gbar"><span style="width:${Math.min(100, Math.round((tt.actual / Math.max(1, tt.planned)) * 100))}%"></span></span><span>${minText(tt.actual)} worked of ${minText(tt.planned)} planned · ${tt.done}/${tt.n} sessions</span></div>` : ''; })()}
       ${fields ? `<div class="efields">${fields}</div>` : ''}
@@ -1626,152 +1502,10 @@ function viewEntry(id) {
       ${e.tags.length ? `<div class="etags">${e.tags.map((t) => `<a href="#/${areaHref(t)}">#${esc(t)}</a>`).join('')}</div>` : ''}</div>
     ${section('Meets', meets.length ? `<div class="list">${meets.map((m) => `<div class="row" data-id="${m.id}"><span class="dot" style="background:${colorOf(areaOf(m))}"></span><div class="main" data-act="edit"><div class="t">${esc(describeRule(m.rrule))}</div><div class="s">${esc(fmtTime(m.date.slice(11, 16)))}${m.minutes ? '–' + esc(fmtTime(addMinutes(m.date, m.minutes).slice(11, 16))) : ''}${m.data.location ? ' · ' + esc(m.data.location) : ''}</div></div></div>`).join('')}</div>` : '')}
     ${section('To do', list(open) || '', ` <button class="linkish" data-act="addChild" data-eid="${e.id}">+ add</button>`)}
-    ${!open.length && e.type === 'thing' ? `<button class="btn ghost wide" data-act="addChild" data-eid="${e.id}">+ ${fk(e) === 'person' ? `DM ${esc(e.title)}` : `Add a task to ${esc(e.title)}`}</button>` : ''}
+    ${!open.length ? `<button class="btn ghost wide" data-act="addChild" data-eid="${e.id}">+ Add a task to ${esc(e.title)}</button>` : ''}
     ${section('Parts', list(other))}
-    ${Object.entries(groups).map(([k, xs]) => section(esc(k), glist(k, xs))).join('')}
+    ${Object.entries(groups).map(([k, xs]) => section(esc(k), list(xs, { showKind: true }))).join('')}
     ${fin.length ? `<details class="later"><summary>Done · ${fin.length}</summary>${list(fin)}</details>` : ''}`;
-}
-
-// ---------- links: one picker for every relation ----------
-// The task is the from side of before/during/after; events, then things, are what it hangs on.
-const RANK = { event: 3, thing: 2, task: 1, log: 0 };
-const orient = (x, y) => ((RANK[x.type] ?? 1) > (RANK[y.type] ?? 1) ? { from: y, to: x } : { from: x, to: y });
-const LINK_ORDER = ['before', 'during', 'after', 'part-of', 'about', 'session-of'];
-const defaultRel = (x) => (x.type === 'thing' ? (['project', 'course'].includes(fk(x)) ? 'part-of' : 'about') : 'before');
-// S.lk: { id (null while the entry is new), x (the entry or a stand-in {type, form, title}), occ, rel, q, pending: [], hide (link id managed elsewhere), open }
-function lkStart(x, occ = null, extra = {}) {
-  S.lk = { id: x.id || null, x, occ, rel: defaultRel(x), q: '', pending: [], hide: null, ...extra };
-}
-const lkX = () => (S.lk.id && byId(S.lk.id)) || S.lk.x;
-const occLabel = (e, key) => fmtDate(occStart(e, key) || key);
-function lkRowsHtml() {
-  const x = lkX(), lk = S.lk;
-  const rows = [];
-  if (lk.id) {
-    for (const l of outLinks(lk.id)) { const o = byId(l.to_id); if (o && l.id !== lk.hide) rows.push({ l, o, lbl: LINK_TYPES[l.type]?.[0] || l.type, occ: l.to_occ ? occLabel(o, l.to_occ) : '' }); }
-    for (const l of inLinks(lk.id)) {
-      const o = byId(l.from_id);
-      if (!o || l.type === 'session-of' || o.type === 'log') continue;
-      if (lk.occ && l.to_occ && l.to_occ !== lk.occ) continue;
-      rows.push({ l, o, lbl: LINK_TYPES[l.type]?.[1] || l.type, occ: l.to_occ ? (lk.occ ? '' : occLabel(x, l.to_occ)) : x.rrule && lk.occ ? 'every one' : '' });
-    }
-  }
-  rows.sort((a, b) => LINK_ORDER.indexOf(a.l.type) - LINK_ORDER.indexOf(b.l.type) || (a.o.date || '9').localeCompare(b.o.date || '9'));
-  const pend = lk.pending.map((p, i) => ({ p, i, o: p.title ? { title: p.title, type: 'task' } : byId(p.other), lbl: LINK_TYPES[p.rel][0] }));
-  const many = rows.length > 8 && lk.id;
-  const html = [...(many ? rows.slice(0, 7) : rows).map(({ l, o, lbl, occ }) => `<div class="lrow ${o.type === 'task' && done(o) ? 'done' : ''}" data-lid="${l.id}" data-tid="${o.id}">
-      ${o.type === 'task' ? checkBtn(done(o), 'lkToggle') : `<span class="dot" style="background:${colorOf(areaOf(o))}"></span>`}
-      <span class="lk">${esc(lbl)}</span><a class="lt" href="#/e/${o.id}" data-act="closeSheet">${esc(o.title)}</a>${occ ? `<span class="chip">${esc(occ)}</span>` : ''}
-      <button type="button" class="x" data-act="lkDel" aria-label="Remove">×</button></div>`),
-    ...pend.filter((x) => x.o).map(({ i, o, lbl, p }) => `<div class="lrow" data-pi="${i}"><span class="dot"></span><span class="lk">${esc(lbl)}</span><span class="lt">${esc(o.title)}</span>${p.occ ? `<span class="chip">${esc(occLabel(o, p.occ))}</span>` : ''}<button type="button" class="x" data-act="lkDel" aria-label="Remove">×</button></div>`)];
-  if (many) html.push(`<a class="lrow more" href="#/e/${lk.id}" data-act="closeSheet">${rows.length - 7} more</a>`);
-  return html.join('');
-}
-function lkPool() {
-  return S.items.filter((i) => i.id !== S.lk.id && i.type !== 'log' && !['session', 'template', 'plan', 'place'].includes(fk(i)));
-}
-function lkResultsHtml() {
-  const x = lkX(), lk = S.lk, q = lk.q.trim().toLowerCase(), t = today();
-  const occChips = (i) => {
-    const os = occurrences([i], t, addDays(t, 60), S.forms).filter((o) => !o.done).slice(0, 4);
-    return `<div class="lres-o">${os.map((o) => `<button type="button" class="qchip" data-act="lkPick" data-tid="${i.id}" data-occ="${o.key}">${esc(fmtDate(o.start))}</button>`).join('')}<button type="button" class="qchip" data-act="lkPick" data-tid="${i.id}" data-occ="">Every one</button></div>`;
-  };
-  const item = (i, occ = null) => {
-    const sub = [F(i).label, occ ? fmtDate(occStart(i, occ)) : i.rrule ? describeRule(i.rrule) : i.date && fmtDate(i.date)].filter(Boolean).join(' · ');
-    const pick = !(i.rrule && i.type === 'event' && !occ);
-    return `<div class="lres-r">${pick ? `<button type="button" class="lres-i ${done(i) ? 'done' : ''}" data-act="lkPick" data-tid="${i.id}" data-occ="${occ || ''}">` : '<div class="lres-i">'}<span class="t">${esc(i.title)}</span><span class="s">${esc(sub)}</span>${pick ? '</button>' : '</div>'}${pick ? '' : occChips(i)}</div>`;
-  };
-  if (!q) {
-    // Suggestions: for a task, what is coming up; for anything else, open tasks that aren't linked to anything yet.
-    if (x.type === 'task') {
-      const os = occurrences(S.items.filter((i) => i.type === 'event' && i.id !== lk.id && fk(i) !== 'session'), t, addDays(t, 2), S.forms).filter((o) => !o.done && !(o.recurring ? false : done(o.e)) && (o.timed ? o.end : o.start + 'T23:59') >= localIso(new Date())).slice(0, 5);
-      return os.map((o) => item(o.e, o.recurring ? o.key : null)).join('');
-    }
-    const near = (i) => Math.abs(daysBetween(x.date || t, i.date || t));
-    return S.items.filter((i) => i.type === 'task' && F(i).check && i.id !== lk.id && !done(i) && !i.rrule && !repeatsAfter(i) && fk(i) !== 'shop' && !outLinks(i.id).length).sort((a, b) => near(a) - near(b)).slice(0, 4).map((i) => item(i)).join('');
-  }
-  const words = q.split(/\s+/);
-  const hits = lkPool().filter((i) => words.every((w) => i.title.toLowerCase().includes(w)))
-    .map((i) => ({ i, k: (i.title.toLowerCase().startsWith(q) ? 0 : 1) + (done(i) ? 2 : 0) + (i.type === 'thing' && x.type === 'thing' ? 1 : 0) }))
-    .sort((a, b) => a.k - b.k || Math.abs(daysBetween(t, a.i.date || t)) - Math.abs(daysBetween(t, b.i.date || t))).slice(0, 6).map((h) => h.i);
-  const exact = hits.some((i) => i.title.toLowerCase() === q);
-  return hits.map((i) => item(i)).join('') + (exact ? '' : `<button type="button" class="lres-i new" data-act="lkNew"><span class="t">New task: ${esc(lk.q.trim())}</span></button>`);
-}
-function linkBox() {
-  const x = lkX();
-  return `<div class="lrows" id="lrows">${lkRowsHtml()}</div>
-    <div class="lrel" role="radiogroup" aria-label="Relation">${LINK_PICK.map(([k, l]) => `<button type="button" class="qchip ${S.lk.rel === k ? 'on' : ''}" data-act="lkRel" data-k="${k}" role="radio" aria-checked="${S.lk.rel === k}">${l}</button>`).join('')}</div>
-    <input id="lq" class="lq" placeholder="${x.type === 'task' ? 'Attach to…' : 'Attach a task…'}" autocomplete="off" enterkeyhint="go" aria-label="${x.type === 'task' ? 'Attach to' : 'Attach a task'}" value="${esc(S.lk.q)}">
-    <div class="lres" id="lres">${lkResultsHtml()}</div>`;
-}
-const lkRedraw = (rows = true) => {
-  if (rows && S.lk) S.lk.touched = true;
-  if (rows && $('#lrows')) $('#lrows').innerHTML = lkRowsHtml();
-  if ($('#lres')) $('#lres').innerHTML = lkResultsHtml();
-  const n = $('#lcount');
-  if (n && S.lk.id) n.textContent = String(outLinks(S.lk.id).filter((l) => l.id !== S.lk.hide).length + inLinks(S.lk.id).filter((l) => l.type !== 'session-of').length || '');
-};
-// Where a new task linked to x lands in time: prep time for before, the start for during, the end for after.
-function anchorStart(x, occ) {
-  if (!x?.date) return null;
-  if (x.rrule) { const k = occ || nextOcc(x)?.key; return k ? occStart(x, k) : null; }
-  return x.date;
-}
-function newTaskDate(x, rel, occ) {
-  const st = anchorStart(x, occ);
-  if (!st || x.type === 'task') return null;
-  if (rel === 'before') return prepFor(x, st);
-  if (rel === 'during') return st;
-  if (rel === 'after') return isTimed(st) ? addMinutes(st, x.minutes ?? F(x).defaultMinutes ?? 60) : st;
-  return null;
-}
-// Links x (a saved entry) and y with a relation, picking the direction and the occurrence.
-async function lkLink(x, y, rel, occ = null, xOcc = null) {
-  const { from, to } = rel === 'session-of' ? (x.type === 'event' ? { from: x, to: y } : { from: y, to: x }) : orient(x, y);
-  const toOcc = to.rrule && to.type === 'event' ? (to.id === x.id ? xOcc : occ) || null : null;
-  const l = await link(from.id, to.id, rel, null, toOcc);
-  if (rel === 'part-of' && to.type === 'thing') { const add = (to.tags || []).filter((t) => !(byId(from.id)?.tags || []).includes(t)); if (add.length) await patch(from.id, { add_tags: add }); }
-  return l;
-}
-async function lkNewTask(x, rel, title, xOcc = null) {
-  const occ = x.rrule && x.type === 'event' && ['before', 'during', 'after'].includes(rel) ? xOcc || nextOcc(x)?.key || null : xOcc;
-  const asFrom = (RANK[x.type] ?? 1) <= RANK.task; // task-to-task: this one comes first
-  return create({ type: 'task', title: cap(title), tags: x.tags || [], date: newTaskDate(x, rel, occ), links: [asFrom ? { type: rel, from: x.id } : { type: rel, to: x.id, occ: x.rrule ? occ : null }] });
-}
-async function applyPending(saved) {
-  for (const p of S.lk?.pending || []) {
-    if (p.title) await lkNewTask(saved, p.rel, p.title, p.occ);
-    else { const y = byId(p.other); if (y) await lkLink(saved, y, p.rel, p.occ); }
-  }
-}
-async function lkPick(tid, occ) {
-  const y = byId(tid);
-  if (!y) return;
-  const lk = S.lk;
-  if (!lk.id) lk.pending.push({ rel: lk.rel, other: y.id, occ: occ || null });
-  else await lkLink(byId(lk.id), y, lk.rel, occ || null, lk.occ);
-  lk.q = '';
-  const q = $('#lq'); if (q) q.value = '';
-  lkRedraw();
-}
-async function lkNew(title) {
-  const lk = S.lk;
-  if (!title.trim()) return;
-  if (!lk.id) lk.pending.push({ rel: lk.rel, title: title.trim(), occ: lk.occ });
-  else await lkNewTask(byId(lk.id), lk.rel, title.trim(), lk.occ);
-  lk.q = '';
-  const q = $('#lq'); if (q) { q.value = ''; q.focus(); }
-  lkRedraw();
-}
-// The link picker on its own, from an entry page.
-function openLinks(e, occ = null) {
-  lkStart(e, occ);
-  S.sheet = null;
-  sheetForm.innerHTML = `<div class="sheet-h"><b>${esc(e.title)}${occ ? ` <span class="muted">${esc(occLabel(e, occ))}</span>` : ''}</b><button value="cancel" class="x" aria-label="Close">×</button></div>
-    <div class="lbox solo">${linkBox()}</div>
-    <div class="sheet-f"><span></span><button value="cancel" class="btn">Done</button></div>`;
-  showSheet();
-  setTimeout(() => $('#lq')?.focus(), 60);
 }
 
 // ---------- edit sheet ----------
@@ -1872,35 +1606,32 @@ function openSheet(form, it = null, preset = {}, occKey = null) {
   const moreFields = fields.filter((x) => !prim.has(x[0]) && !(type === 'event' && x[0] === 'location'));
   const remind = !f.noDate && type !== 'log' && type !== 'thing' || ['person', 'startup', 'project', 'application'].includes(form)
     ? `<label>Remind me<select name="_remind">${REMIND.map(([v, l]) => `<option value="${v}" ${String(d.remind ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : '';
-  // Part-of picker, for forms that always belong to something (assignment -> course, class -> course). Everything else links below.
-  const curParent = f.parent ? (it ? parentOf(it, 'part-of', f.parent) : preset.parent ? byId(preset.parent) : null) : null;
-  const parentHtml = f.parent ? `<label>${esc(S.forms[f.parent].label)}<select name="_parent"><option value=""></option>${thingOptions([f.parent], curParent?.id)}</select></label>` : '';
-  // Links: what this is before, during, after, part of or related to. Saved entries link right away; new ones on Save.
-  lkStart(it || { type, form, title: preset.title || '', date: preset.date || null, rrule: preset.rrule || null, tags: preset.tags || [], data: d }, ov ? occKey : null, { hide: curParent && it ? outLinks(it.id, 'part-of').find((l) => l.to_id === curParent.id)?.id : null });
-  if (!it) {
-    for (const t of preset.prep || []) S.lk.pending.push({ rel: 'before', title: t });
-    for (const l of preset.links || []) S.lk.pending.push({ rel: l.type, other: l.to, occ: l.occ || null });
-    if (preset.parent && !f.parent && byId(preset.parent)) S.lk.pending.push({ rel: byId(preset.parent).type === 'thing' && fk(byId(preset.parent)) === 'person' ? 'about' : 'part-of', other: preset.parent });
-  }
-  const nLinks = it ? outLinks(it.id).filter((l) => l.id !== S.lk.hide).length + inLinks(it.id).filter((l) => l.type !== 'session-of').length : S.lk.pending.length;
-  const leadHtml = f.prep && type !== 'task' && !ov ? `<label class="lead">Prep reminder<select name="_prep_lead">${PREP_LEAD.map(([v, l]) => `<option value="${v}" ${(d.prep_lead || 'night') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : '';
-  const prep = type === 'log' ? '' : `<details class="block fold lbox" ${nLinks || (type === 'event' && !it) ? 'open' : ''}>
-      <summary class="block-h"><b>Attached</b><span class="fold-n" id="lcount">${nLinks || ''}</span></summary>
-      ${linkBox()}${leadHtml}
-    </details>`;
+  // Part-of picker
+  const parentForms = f.parent ? [f.parent] : type === 'task' || type === 'event' ? ['project', 'course'] : [];
+  const curParent = it ? parentOf(it, 'part-of') : preset.parent ? byId(preset.parent) : null;
+  const parentHtml = parentForms.length && form !== 'session' ? `<label>${f.parent ? esc(S.forms[f.parent].label) : 'Part of'}<select name="_parent"><option value=""></option>${thingOptions(parentForms, curParent?.id)}</select></label>` : '';
+  // Before-you-go
+  const linked = it ? prepTasks(it.id) : [];
+  const attachable = S.items.filter((t) => t.type === 'task' && !beforeTarget(t) && !done(t) && t.id !== it?.id && fk(t) !== 'shop');
+  const prep = f.prep && !ov ? `<details class="block fold" ${linked.length || (preset.prep || []).length ? 'open' : ''}>
+      <summary class="block-h"><b>${icon('bag', 16)} Before ${type === 'thing' ? 'the next step' : 'this'}</b>${linked.length ? `<span class="fold-n">${linked.filter(done).length}/${linked.length}</span>` : ''}</summary>
+      <div class="ltasks">${linked.map((t) => `<div class="ltask ${done(t) ? 'done' : ''}" data-tid="${t.id}">${checkBtn(done(t), 'ltToggle')}<span>${esc(t.title)}</span><button type="button" class="x" data-act="ltDel" aria-label="Remove">×</button></div>`).join('')}</div>
+      <textarea name="_prep" rows="2" placeholder="Add tasks, one per line (e.g. buy gift for Sam)">${esc((preset.prep || []).join('\n'))}</textarea>
+      ${attachable.length ? `<label>Or attach a task you already have<select name="_attach"><option value=""></option>${attachable.map((t) => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select></label>` : ''}
+      <label>Remind me<select name="_prep_lead">${PREP_LEAD.map(([v, l]) => `<option value="${v}" ${(d.prep_lead || 'night') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </details>` : '';
   const sessList = it ? sessionsOf(it.id) : [];
   const sess = f.sessions && !ov ? `<details class="block fold" ${sessList.length ? 'open' : ''}>
-      <summary class="block-h"><b>Work sessions</b>${(() => { const tt = it && sessTotals(it.id); return tt ? `<span class="fold-n">${minText(tt.actual)} of ${minText(tt.planned)}</span>` : ''; })()}<button type="button" class="linkish" data-act="sessAdd">+ Add</button></summary>
+      <summary class="block-h"><b>${icon('clock', 16)} Work sessions</b>${(() => { const tt = it && sessTotals(it.id); return tt ? `<span class="fold-n">${minText(tt.actual)} of ${minText(tt.planned)}</span>` : ''; })()}<button type="button" class="linkish" data-act="sessAdd">+ Add</button></summary>
       <div id="sessions">${sessList.map(sessEditRow).join('')}</div>
     </details>` : '';
-  // Turn a task into an event (or back), or give it a time block.
-  const acts = it && !ov ? [
-    type === 'task' && !it.rrule && fk(it) !== 'shop' && `<button value="save" class="btn sm ghost" data-act="then" data-then="schedule">Schedule it</button>`,
-    type === 'task' && !it.form && `<button value="save" class="btn sm ghost" data-act="then" data-then="toEvent">Make it an event</button>`,
-    type === 'event' && !['gym', 'class', 'session'].includes(form) && `<button value="save" class="btn sm ghost" data-act="then" data-then="toTask">Make it a task</button>`,
-    (type === 'event' || type === 'task') && '<button type="button" class="btn sm ghost" data-act="asTemplate">Save as template</button>',
-  ].filter(Boolean).join('') : '';
-  const linksHtml = acts ? `<div class="acts">${acts}</div>` : '';
+  // Links (everything except the ones the blocks above manage)
+  const managed = new Set(['before', 'session-of']);
+  const ls = it ? [...outLinks(it.id).filter((l) => !(l.type === 'part-of' && l.to_id === curParent?.id)).map((l) => ({ l, o: byId(l.to_id), lbl: LINK_TYPES[l.type]?.[0] || l.type })), ...inLinks(it.id).filter((l) => !managed.has(l.type) && byId(l.from_id)).map((l) => ({ l, o: byId(l.from_id), lbl: LINK_TYPES[l.type]?.[1] || l.type }))].filter((x) => x.o) : [];
+  const linksHtml = `<details class="more links" ${ls.length ? 'open' : ''}><summary>${icon('link', 14)} Links${ls.length ? ' · ' + ls.length : ''}</summary>
+    ${ls.length ? `<div class="ltasks">${ls.map(({ l, o, lbl }) => `<div class="ltask" data-lid="${l.id}"><span class="lk">${esc(lbl)}</span><span><a href="#/e/${o.id}" data-act="closeSheet">${esc(o.title)}</a></span><button type="button" class="x" data-act="unlinkL" aria-label="Remove link">×</button></div>`).join('')}</div>` : ''}
+    <div class="grid2 addlink"><select name="_ltype" aria-label="Link type">${Object.entries(LINK_TYPES).map(([k, [a]]) => `<option value="${k}">${esc(a)}</option>`).join('')}</select><input name="_lto" list="entrylist" placeholder="Search entries" aria-label="Link to"></div>
+    <datalist id="entrylist">${S.items.filter((x) => x.id !== it?.id && x.type !== 'log' && fk(x) !== 'session').slice(0, 400).map((x) => `<option value="${esc(entryLabel(x))}">`).join('')}</datalist></details>`;
   const knownTags = [...new Set([...Object.keys(S.tags), ...S.items.flatMap((x) => x.tags || [])])].sort();
   const tagsVal = (it ? it.tags : preset.tags || f.tags || []).join(', ');
   const timeInputs = f.dateOnly ? '<span></span>' : `<label>Time <span class="muted">(optional)</span><input type="time" name="_time" value="${date.slice(11, 16)}"></label>`;
@@ -1925,7 +1656,7 @@ function openSheet(form, it = null, preset = {}, occKey = null) {
     ${prep}
     ${sess}
     <label>Tags<input name="_tags" value="${esc(tagsVal)}" list="taglist" placeholder="school/CS 374, projects" autocomplete="off"><datalist id="taglist">${knownTags.map((t) => `<option value="${esc(t)}">`).join('')}</datalist></label>
-    ${taskLen || moreFields.length || remind ? `<details class="more"><summary>More details</summary>${taskLen}${moreFields.map((x) => fieldHtml(x, fieldVal(x[0]))).join('')}${remind}</details>` : ''}
+    ${taskLen || moreFields.length || remind || (it && (type === 'event' || type === 'task')) ? `<details class="more"><summary>More details</summary>${taskLen}${moreFields.map((x) => fieldHtml(x, fieldVal(x[0]))).join('')}${remind}${it && (type === 'event' || type === 'task') ? '<button type="button" class="btn sm ghost" data-act="asTemplate">Save as template</button>' : ''}</details>` : ''}
     ${linksHtml}
     <div class="sheet-f">
       ${it ? '<button value="delete" class="btn ghost danger" formnovalidate>Delete</button>' : '<span></span>'}
@@ -1975,8 +1706,8 @@ const parseTags = (s) => [...new Set(String(s || '').split(',').map(normTag).fil
 sheet.addEventListener('close', async () => {
   const action = sheet.returnValue;
   sheet.returnValue = '';
-  if (action !== 'save' && action !== 'delete') { if (S.lk?.touched) { S.lk.touched = false; render(); } return; }
-  if (!S.sheet) { if (S.lk?.touched) { S.lk.touched = false; render(); } return; }
+  if (action !== 'save' && action !== 'delete') return;
+  if (!S.sheet) return;
   const fd = new FormData(sheetForm);
   const { form, id, occKey, preset } = S.sheet;
   const f = S.forms[form];
@@ -2077,11 +1808,15 @@ sheet.addEventListener('close', async () => {
         }
       }
     }
-    // Links picked while the entry was new; prep tasks of a saved one follow it on the server when it moves.
-    if (!prev) await applyPending(saved);
-    // A time block for an undated task makes that its time.
-    const blockOf = !prev && form === 'session' && (preset.links || []).find((l) => l.type === 'session-of');
-    if (blockOf && byId(blockOf.to) && !byId(blockOf.to).date && saved.date) await patch(blockOf.to, { date: saved.date });
+    // Before-you-go
+    if (f.prep && fd.has('_prep')) {
+      const newPrep = String(fd.get('_prep') || '').split('\n').map((t) => t.trim()).filter(Boolean);
+      const pd = saved.date ? prepDay(saved) : null;
+      for (const t of newPrep) await create({ type: 'task', title: cap(t), date: pd, tags: saved.tags, links: [{ type: 'before', to: saved.id }] });
+      const attach = fd.get('_attach');
+      if (attach) { await link(attach, saved.id, 'before'); if (!byId(attach).date && pd) await patch(attach, { date: pd }); }
+      if (pd) for (const t of prepTasks(saved.id)) if (!done(t) && t.date !== pd && !newPrep.includes(t.title)) await patch(t.id, { date: pd });
+    }
     // Work sessions are events linked session-of this entry.
     if (f.sessions && sheetForm.querySelector('#sessions')) {
       const rows = [...sheetForm.querySelectorAll('.sessrow')].map((r) => { const [di, ti, sel] = r.querySelectorAll('input, select'); const ac = r.querySelector('.sess-act'); return { sid: r.dataset.sid, date: di.value ? `${di.value}T${ti.value || '15:00'}` : null, minutes: Number(sel.value), actual: ac?.value === '' || !ac ? null : Number(ac.value) }; });
@@ -2095,31 +1830,16 @@ sheet.addEventListener('close', async () => {
       }
       if (prev && prev.title !== saved.title) for (const s of sessionsOf(saved.id)) await patch(s.id, { title: saved.title });
     }
-    const then = S.then;
-    S.then = null;
-    if (then) await afterSave(then, byId(saved.id) || saved);
-    else render();
+    // New link
+    const lto = String(fd.get('_lto') || '').trim();
+    if (lto) {
+      const target = S.items.find((x) => entryLabel(x) === lto) || S.items.find((x) => x.title.toLowerCase() === lto.toLowerCase());
+      if (target) await link(saved.id, target.id, fd.get('_ltype') || 'about');
+      else toast('No entry called ' + lto);
+    }
+    render();
   } catch (e) { toast('Error: ' + e.message); }
 });
-// Sheet actions that save first: give a task a time block, or turn a task into an event and back.
-async function afterSave(then, x) {
-  if (then === 'schedule') return scheduleTask(x);
-  if (then === 'toEvent' || then === 'toTask') {
-    const toEvent = then === 'toEvent', wasDone = done(x);
-    const n = await patch(x.id, { type: toEvent ? 'event' : 'task', form: null, status: wasDone ? 'done' : toEvent ? 'upcoming' : 'todo', ...(toEvent && !x.date ? { date: S.day || today() } : {}) });
-    toast(toEvent ? 'Now an event' : 'Now a task', { label: 'Undo', fn: async () => { await patch(x.id, { type: x.type, form: x.form, status: x.status, date: x.date }); render(); } });
-    render();
-    return n;
-  }
-  render();
-}
-function scheduleTask(t) {
-  const day = t.date?.slice(0, 10) || S.day || today();
-  const h = new Date().getHours() + 1;
-  const time = isTimed(t.date || '') ? t.date.slice(11, 16) : day === today() && h < 23 ? `${pad(h)}:00` : '09:00';
-  if (sheet.open) sheet.close();
-  openSheet('session', null, { title: t.title, date: `${day}T${time}`, minutes: t.minutes || 60, tags: t.tags, links: [{ type: 'session-of', to: t.id }] });
-}
 
 function openRecipe(m) {
   const ings = m.data.ingredients || [];
@@ -2275,20 +1995,19 @@ async function showLogin() {
 }
 
 // ---------- render & routing ----------
-const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks, all: viewAll };
+const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: viewTasks };
 function render() {
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
   if (tab === 't') { S.tagPath = parts.slice(1).join('/'); sub = null; }
   else if (tab === 'e') { S.entryId = parts[1]; sub = null; }
-  else if (tab === '' ) tab = 'all';
   else if (tab === 'today' || !VIEWS[tab]) tab = 'home';
   if (tab !== S.tab || (tab === 't' && S.lastTag !== S.tagPath)) { S.forceSession = null; S.filter = null; window.scrollTo(0, 0); }
   S.lastTag = S.tagPath;
   S.tab = tab;
   S.sub = sub || null;
   S.day ||= today();
-  const home = tab === 'home' || tab === 'all';
+  const home = tab === 'home';
   const area = tab === 't' ? tagTop(S.tagPath || '') : tab === 'e' ? areaOf(byId(S.entryId)) : tab;
   document.body.dataset.area = home ? 'home' : BUILTIN.has(area) ? area : 'custom';
   document.body.dataset.tab = tab;
@@ -2302,13 +2021,14 @@ function render() {
   const dd = new Date(S.day + 'T12:00:00');
   $('#today-label').innerHTML = home || tab === 'calendar' ? `${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
   const label = tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
-  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : esc(label);
+  const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
+  $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}">${dd.toLocaleDateString(undefined, { weekday: 'long' })} <em>${dd.getDate()}</em></button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
   document.title = home ? 'Life' : `${label} · Life`;
   $('#cal-btn').classList.toggle('on', tab === 'calendar');
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
-  const nav = ['home', 'calendar', 'places', 'e', 'tasks', 'all'].includes(tab) ? '' : weekNav();
+  const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
   view.innerHTML = nav + (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]());
   fades(view);
 }
@@ -2336,7 +2056,8 @@ async function moveTo(payload, ymd) {
     toast(`Moved to ${fmtDate(ymd)}`, { label: 'Undo', fn: async () => { await setOcc(it, key, ov.start ? { start: ov.start } : { start: null }); render(); } });
   } else {
     const nd = ymd + (it.date && isTimed(it.date) ? it.date.slice(10) : '');
-    await patch(id, { date: nd }); // the server re-dates its prep tasks
+    const saved = await patch(id, { date: nd });
+    for (const t of prepTasks(id)) if (!done(t)) await patch(t.id, { date: prepDay(saved) });
     toast(`Moved to ${fmtDate(nd)}`, { label: 'Undo', fn: async () => { await patch(id, { date: it.date }); render(); } });
   }
   render();
@@ -2400,20 +2121,6 @@ document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); },
 document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag]') && e.pointerType !== 'mouse') e.preventDefault(); });
 
-// Hanging task chips: tap toggles done, press and hold (or right-click) opens the task.
-let hangHeld = false;
-document.addEventListener('pointerdown', (e) => {
-  const h = e.target.closest('.hang[data-tid]');
-  if (!h) return;
-  const x0 = e.clientX, y0 = e.clientY;
-  const open = () => { hangHeld = true; navigator.vibrate?.(10); const t = byId(h.dataset.tid); if (t) openSheet(fk(t), t); setTimeout(() => { hangHeld = false; }, 600); };
-  const timer = setTimeout(open, 450);
-  const stop = (ev) => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) { clearTimeout(timer); off(); } };
-  const off = () => ['pointerup', 'pointercancel', 'pointermove'].forEach((t) => document.removeEventListener(t, stop));
-  ['pointerup', 'pointercancel', 'pointermove'].forEach((t) => document.addEventListener(t, stop));
-});
-document.addEventListener('contextmenu', (e) => { const h = e.target.closest('.hang[data-tid]'); if (!h) return; e.preventDefault(); if (hangHeld) return; const t = byId(h.dataset.tid); if (t) openSheet(fk(t), t); });
-
 // ---------- events ----------
 async function gymSetDay(day, val) {
   const o = gymOcc(day);
@@ -2453,7 +2160,6 @@ document.addEventListener('click', async (e) => {
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
     else if (act === 'setView') { S.view = el.dataset.v; try { localStorage.setItem('life-view', S.view); } catch {} render(); }
     else if (act === 'setCat') { S.cat = el.dataset.c; render(); }
-    else if (act === 'mergeToggle') { S.mgOpen ||= new Set(); const k = el.dataset.k; if (!S.mgOpen.delete(k)) S.mgOpen.add(k); render(); }
     else if (act === 'go') { e.preventDefault(); location.hash = el.dataset.href; }
     else if (act === 'month') { e.preventDefault(); S.calMonth = S.day.slice(0, 7); location.hash = S.tab === 'calendar' ? '#/' : '#/calendar'; }
     else if (act === 'pick') { const k = el.dataset.k; if (sheet.open) sheet.close(); openForm(k, k === 'class' && S.tab === 'e' ? { parent: S.entryId } : S.pickPreset?.date && !['thing', 'meal', 'course', 'project', 'place', 'goal', 'shop', 'friend', 'startup', 'person', 'pantry'].includes(k) ? { date: S.pickPreset.date } : {}); S.pickPreset = null; }
@@ -2497,23 +2203,6 @@ document.addEventListener('click', async (e) => {
     }
     else if (act === 'ltDel') { const r = el.closest('.ltask'); await remove(r.dataset.tid); r.remove(); }
     else if (act === 'unlinkL') { const r = el.closest('[data-lid]'); await unlink(r.dataset.lid); r.remove(); }
-    else if (act === 'lkRel') { S.lk.rel = el.dataset.k; el.parentElement.querySelectorAll('.qchip').forEach((c) => { c.classList.toggle('on', c === el); c.setAttribute('aria-checked', c === el); }); lkRedraw(false); $('#lq')?.focus({ preventScroll: true }); }
-    else if (act === 'lkPick') await lkPick(el.dataset.tid, el.dataset.occ || null);
-    else if (act === 'lkNew') await lkNew(S.lk.q);
-    else if (act === 'lkDel') { const r = el.closest('.lrow'); if (r.dataset.pi != null) S.lk.pending.splice(Number(r.dataset.pi), 1); else await unlink(r.dataset.lid); lkRedraw(); }
-    else if (act === 'lkToggle') { const t = byId(el.closest('.lrow').dataset.tid); if (t) { await toggleDone(t); lkRedraw(); } }
-    else if (act === 'then') S.then = el.dataset.then;
-    else if (act === 'hang') {
-      if (hangHeld) { hangHeld = false; return; }
-      const t = byId(el.dataset.tid);
-      if (!t) return;
-      const was = done(t);
-      await toggleDone(t);
-      render();
-      if (!repeatsAfter(t)) toast(`${was ? 'Not done' : 'Done'}: ${t.title}`, { label: 'Undo', fn: async () => { await toggleDone(byId(t.id)); render(); } });
-    }
-    else if (act === 'schedule') { const t = byId(el.dataset.eid); if (t) scheduleTask(t); }
-    else if (act === 'links') { const x = byId(el.dataset.eid); if (x) openLinks(x, el.dataset.occ || null); }
     else if (act === 'pushOn') await enablePush();
     else if (act === 'pushTest') { const r = await api('push/test', { method: 'POST' }); toast(r.devices ? `Sent to ${r.devices} device${r.devices > 1 ? 's' : ''}` : 'No devices yet. Turn notifications on first.'); }
     else if (act === 'calnav') { const [y, m] = S.calMonth.split('-').map(Number); const d = new Date(y, m - 1 + Number(el.dataset.n), 1); S.calMonth = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); }
@@ -2522,7 +2211,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'edit' && it) { e.preventDefault(); openSheet(fk(it), it, {}, it.rrule ? occKey : null); }
     else if (act === 'editId') { e.preventDefault(); const x = byId(el.dataset.eid); if (sheet.open) sheet.close(); if (x) openSheet(fk(x), x); }
     else if (act === 'open' && it) location.hash = '#/e/' + it.id;
-    else if (act === 'addChild') { const p = byId(el.dataset.eid); openSheet(fk(p) === 'course' ? 'assignment' : 'task', null, { parent: p.id, tags: p.tags, ...(fk(p) === 'person' ? { title: `DM ${p.title}`, date: today() } : {}) }); }
+    else if (act === 'addChild') { const p = byId(el.dataset.eid); openSheet(fk(p) === 'course' ? 'assignment' : 'task', null, { parent: p.id, tags: p.tags }); }
     else if (act === 'recipe' && it) openRecipe(it);
     else if (act === 'toggle' && it) { await toggleDone(it); render(); }
     else if (act === 'del' && it) { if (confirm('Delete?')) { await remove(it.id); render(); } }
@@ -2668,11 +2357,7 @@ document.addEventListener('submit', async (e) => {
       if (S.tab === 'e' && byId(S.entryId) && !S.qKind) {
         const p = byId(S.entryId);
         const q = parseDock(raw);
-        // Typed on an entry page: a part of a thing (about a person), or a task before an event (its next occurrence when it repeats).
-        const rel = p.type === 'thing' ? (fk(p) === 'person' ? 'about' : 'part-of') : 'before';
-        const occ = p.rrule && p.type === 'event' ? nextOcc(p)?.key || null : null;
-        const due = q.date || (rel === 'before' && q.type === 'task' ? newTaskDate(p, 'before', occ) : null);
-        made = await create({ type: q.type, form: q.form, title: q.title, status: q.status, date: due, minutes: q.minutes, rrule: q.rrule, data: q.data, tags: [...new Set([...q.tags, ...p.tags])], links: [{ type: rel, to: p.id, occ }] });
+        made = await create({ type: q.type, form: q.form, title: q.title, status: q.status, date: q.date, minutes: q.minutes, rrule: q.rrule, data: q.data, tags: [...new Set([...q.tags, ...p.tags])], links: [{ type: p.type === 'thing' ? 'part-of' : 'before', to: p.id }] });
       } else made = await quickAdd(raw);
       S.qKind = null;
       f.reset();
@@ -2731,21 +2416,9 @@ document.addEventListener('pointerdown', showTip);
 
 window.addEventListener('hashchange', render);
 setInterval(() => { if (S.tab === 'home' && S.day === today() && !sheet.open && document.activeElement?.id !== 'qin') render(); }, 60000);
-const widthClass = () => (window.matchMedia(XL).matches ? 2 : window.matchMedia('(min-width: 720px)').matches ? 1 : 0);
-let wasWide = widthClass();
-window.addEventListener('resize', () => { const w = widthClass(); if (w !== wasWide) { wasWide = w; render(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'qin') renderQuickPreview(); if (e.target.id === 'lq') { S.lk.q = e.target.value; lkRedraw(false); } });
-document.addEventListener('keydown', (e) => {
-  if (e.target.id !== 'lq' || e.key !== 'Enter') return;
-  e.preventDefault();
-  const q = S.lk.q.trim().toLowerCase();
-  if (!q) return;
-  const hit = lkPool().find((i) => i.title.toLowerCase() === q && !(i.rrule && i.type === 'event'));
-  (hit ? lkPick(hit.id, null) : lkNew(S.lk.q)).catch((err) => toast('Error: ' + err.message));
-});
-sheetForm.addEventListener('change', (e) => {
-  if (e.target.name === '_scope' && S.lk && S.sheet?.occKey) { S.lk.occ = e.target.value === 'one' ? S.sheet.occKey : null; lkRedraw(); }
-});
+let wasWide = window.matchMedia('(min-width: 720px)').matches;
+window.addEventListener('resize', () => { const w = window.matchMedia('(min-width: 720px)').matches; if (w !== wasWide) { wasWide = w; render(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'qin') renderQuickPreview(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.loaded) refresh().catch(() => {}); });
 
 async function refresh() {
