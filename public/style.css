@@ -1216,3 +1216,41 @@ body[data-tab="calendar"][data-area] main, body[data-tab="calendar"][data-area] 
 .wp-m { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wp-m b { font-weight: 500; font-size: 14.5px; }
 .wp-s { flex-basis: 100%; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* widgets fill the space: columns follow the width; an odd one out spans the row; contents stretch */
+.ah-main { container-type: inline-size; min-width: 0; }
+.wgrid { grid-template-columns: 1fr; }
+@container (min-width: 520px) {
+  .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wgrid > .wg:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@container (min-width: 900px) {
+  .wgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wgrid > .wg:last-child:nth-child(odd) { grid-column: auto; }
+  .wgrid > .wg:nth-child(3n+1):last-child { grid-column: 1 / -1; }
+  .wgrid > .wg:nth-child(3n+2):nth-last-child(2), .wgrid > .wg:nth-child(3n+2):nth-last-child(2) + .wg { grid-column: span 1; }
+}
+.wg { display: flex; flex-direction: column; }
+.wg-b { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.wg-b > .w-acts, .wg-b > .w-form { margin-top: auto; padding-top: 12px; }
+.wg-b > .wsvg, .wg-b > .w-empty { flex: 1; min-height: 60px; }
+.w-empty { display: grid; place-items: center; color: var(--ink-3); font-size: 13px; }
+.w-empty::after { content: "No weigh-ins yet"; }
+/* a full-row places widget lays its places side by side */
+.wgrid > .wg:last-child:nth-child(odd) .w-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 18px; }
+.wgrid > .wg:last-child:nth-child(odd) .wp:nth-child(2) { border-top: 0; }
+.leaf-k { display: none; font-size: 11px; color: var(--ink-3); letter-spacing: .03em; }
+@media (max-width: 900px) {
+  .ah-tree { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+  .ah-tree .tree-g { display: contents; }
+  .ah-tree .tree-k { display: none; }
+  .ah-tree .leaf { margin: 0; }
+  .ah-tree .leaf-k { display: block; }
+}
+@media (min-width: 481px) and (max-width: 900px) {
+  .ah-tree { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ah-tree .leaf:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.ah-tree .leaf-k { display: block; }
+@media (min-width: 901px) { .ah-tree { display: flex; flex-direction: column; gap: 8px; } .ah-tree .leaf { margin: 0; } }
+@media (min-width: 720px) { body[data-area]:not([data-area="home"]) main:has(.area-home), body[data-area]:not([data-area="home"]):has(.area-home) .top { max-width: 1180px; } }

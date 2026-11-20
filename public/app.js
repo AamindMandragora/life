@@ -2404,11 +2404,7 @@ function areaHero(a) {
 function areaHome(a) {
   const hero = areaHero(a);
   const pages = TREE[a] || [];
-  const groups = ['tasks', 'info', 'widget'].map((kind) => {
-    const ps = pages.filter((p) => p[2] === kind);
-    if (!ps.length) return '';
-    return `<div class="tree-g"><p class="tree-k">${KIND_LABEL[kind]}</p>${ps.map(([k, label]) => `<a class="leaf" href="#/${a}/${k}"><span class="leaf-t">${esc(label)}</span><span class="leaf-s">${esc(pageSummary(a, k))}</span><span class="leaf-go">›</span></a>`).join('')}</div>`;
-  }).join('');
+  const groups = ['tasks', 'info', 'widget'].flatMap((kind) => pages.filter((p) => p[2] === kind).map(([k, label]) => `<a class="leaf" href="#/${a}/${k}"><span class="leaf-k">${KIND_LABEL[kind]}</span><span class="leaf-t">${esc(label)}</span><span class="leaf-s">${esc(pageSummary(a, k))}</span><span class="leaf-go">›</span></a>`)).join('');
   const open = areaTasks(a).sort(sortDate).slice(0, 5);
   const ws = (AREA_WIDGETS[a] || []).map((id) => `<section class="wg" data-widget="${id}"><div class="wg-h"><b>${esc(id)}</b></div><div class="wg-b"></div></section>`).join('');
   return `<div class="area-home" style="--wc:${colorOf(a)}">
