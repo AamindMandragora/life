@@ -386,20 +386,44 @@ function mapsUrl(p, dir = true) {
 const TRIPS = (() => { try { return JSON.parse(localStorage.getItem('life-trips') || '{}'); } catch { return {}; } })();
 const tripBusy = new Set();
 let tripRender = null;
+// Where a trip starts: your current position for anything in the next 4 hours (if location is on),
+// else the place of the event just before it that day, else Home.
+let POS = null;
+function watchPosition() {
+  if (!navigator.geolocation || watchPosition.on) return;
+  watchPosition.on = true;
+  navigator.geolocation.watchPosition((p) => {
+    const moved = !POS || Math.hypot(POS.lat - p.coords.latitude, POS.lon - p.coords.longitude) > 0.0015;
+    POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() };
+    if (moved) { clearTimeout(tripRender); tripRender = setTimeout(() => render(), 500); }
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 120000, timeout: 20000 });
+}
+function originFor(start, dest) {
+  const now = localIso(new Date());
+  if (POS && Date.now() - POS.at < 15 * 60000 && start <= addMinutes(now, 240)) return { lat: POS.lat, lon: POS.lon, name: 'here' };
+  const prev = dayEntries(start.slice(0, 10)).timed.filter((e) => e.end <= start && e.end >= addMinutes(start, -180) && e.loc && placeFor(e.loc)?.data?.lat).sort((a, b) => b.end.localeCompare(a.end))[0];
+  const pp = prev && placeFor(prev.loc);
+  if (pp && pp.data.lat !== dest.lat) return { lat: pp.data.lat, lon: pp.data.lon, name: pp.title };
+  const home = placeOf('Home')?.data;
+  return home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
+}
 function tripFor(start, loc) {
-  const p = placeFor(loc)?.data, home = placeOf('Home')?.data;
-  if (!p?.lat || !home?.lat || placeFor(loc)?.title === 'Home') return null;
+  const p = placeFor(loc)?.data;
+  if (!p?.lat || placeFor(loc)?.title === 'Home') return null;
   const now = localIso(new Date());
   if (start < now || start > addMinutes(now, 36 * 60)) return null;
-  const key = `${p.lat},${p.lon}|${start}`;
+  const o = originFor(start, p);
+  if (!o) return null;
+  if (Math.hypot(o.lat - p.lat, o.lon - p.lon) < 0.0008) return null; // already there
+  const key = `${o.lat.toFixed(3)},${o.lon.toFixed(3)}>${p.lat},${p.lon}|${start}`;
   const hit = TRIPS[key];
   const soon = start <= addMinutes(now, 75);
   const fresh = hit && !hit.partial && (!soon || Date.now() - hit.at < 120000);
   if (!fresh && !tripBusy.has(key)) {
     tripBusy.add(key);
-    api(`v2/transit/plan?from=${home.lat},${home.lon}&to=${p.lat},${p.lon}&arrive=${start}&now=${now}`)
+    api(`v2/transit/plan?from=${o.lat},${o.lon}&to=${p.lat},${p.lon}&arrive=${start}&now=${now}`)
       .then((r) => {
-        TRIPS[key] = { ...r, at: Date.now() };
+        TRIPS[key] = { ...r, origin: o.name, at: Date.now() };
         for (const k in TRIPS) if (k.split('|')[1] < now) delete TRIPS[k];
         try { localStorage.setItem('life-trips', JSON.stringify(TRIPS)); } catch {}
         clearTimeout(tripRender); tripRender = setTimeout(() => render(), 300);
@@ -420,7 +444,8 @@ function leaveText(start, loc) {
   const lb = leaveBy(start, loc);
   if (!lb) return '';
   const t = tripFor(start, loc);
-  const how = t?.mode === 'bus' ? ` (${t.route} ${fmtTime(t.depart.slice(11, 16))}${t.live ? ' live' : ''}, ${t.from})` : t?.mode === 'walk' ? ` (walk ${t.walk} min)` : '';
+  const from = t?.origin && t.origin !== 'Home' ? ` from ${t.origin}` : '';
+  const how = t?.mode === 'bus' ? ` (${t.route} ${fmtTime(t.depart.slice(11, 16))}${t.live ? ' live' : ''}, ${t.from}${from})` : t?.mode === 'walk' ? ` (walk ${t.walk} min${from})` : '';
   return `leave ${fmtTime(lb.slice(11, 16))}${how}`;
 }
 
@@ -764,7 +789,7 @@ function viewHome() {
   const hero = d === t ? nextUp() : '';
   const dayHtml = `${hero}${pills}${stream(timed) || `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`}${errs}`;
   const tasksHtml = tasksPanel(false);
-  if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day</h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
+  if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day <a class="h-link" href="#/calendar">Month ›</a></h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
   return `${weekBar()}${homeTiles()}${seg}${cur === 'day' ? dayHtml : tasksHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
@@ -876,29 +901,38 @@ function nextUp() {
     ${group.map((g) => `<div class="nu-item" ${entryAttrs(g)}><i style="background:${col(g)}"></i><span class="nu-it">${esc(g.title)}</span><span class="nu-is">${esc(fmtTime(g.start.slice(11, 16)))}${g.end > g.start ? '–' + esc(fmtTime(g.end.slice(11, 16))) : ''}${g.loc ? ' · ' + esc(g.loc) : ''}${lb(g)}</span></div>`).join('')}</div>`;
 }
 
+// Notion-style month: every item listed in its day, colored by area. Drag a chip to another day.
 function viewCalendar() {
   const t = today();
   S.calMonth ||= S.day.slice(0, 7);
   const [y, m] = S.calMonth.split('-').map(Number);
   const gridStart = weekStart(`${S.calMonth}-01`);
-  const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-  ensureEvents(days[0], days[41]);
-  const occs = occurrences(S.items, days[0], days[41], S.forms);
-  const label = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const weeks = addDays(gridStart, 35).slice(0, 7) > S.calMonth ? 5 : 6;
+  const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i));
+  ensureEvents(days[0], days.at(-1));
+  const label = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long' });
+  const chip = (x) => {
+    const col = x.color || colorOf(x.area);
+    const tm = x.time ? `<span class="nc-tm">${esc(fmtTime(x.time).replace(':00', ''))}</span>` : '';
+    return `<div class="nc ${x.done ? 'done' : ''} ${x.task ? 'task' : ''}" style="--c:${col}" ${x.attrs} ${x.drag ? `data-drag="${x.drag}"` : ''}>${x.task ? '<i class="nc-ck"></i>' : '<i class="nc-dot"></i>'}${tm}<span class="nc-t">${esc(x.title)}</span></div>`;
+  };
   const cells = days.map((d) => {
-    const its = [...itemsOn(d).filter((i) => !done(i)), ...occs.filter((o) => o.start.slice(0, 10) === d && !o.done).map((o) => o.e)];
-    const areas = new Set(its.map((i) => areaOf(i)));
-    if (eventsOn(d).length) areas.add('events');
-    const dots = [...areas].slice(0, 4).map((a) => `<i style="background:${colorOf(a)}"></i>`).join('');
-    const cls = [d.slice(0, 7) !== S.calMonth && 'other', d === t && 'today', d === S.day && 'sel'].filter(Boolean).join(' ');
-    return `<button class="cday ${cls}" data-act="pickDay" data-d="${d}" data-home="1"><span>${Number(d.slice(8))}</span><span class="dots">${dots}</span></button>`;
+    const { timed, anytime, allday } = dayEntries(d);
+    const xs = [
+      ...allday.map((e) => ({ title: e.title, area: 'events', color: e.color, attrs: `data-ev="${S.events.indexOf(e)}" data-act="extEvent"` })),
+      ...timed.filter((e) => !e.gym || true).sort((a, b) => a.start.localeCompare(b.start)).map((e) => ({ title: e.title, area: e.area, color: e.type === 'ext' ? e.color : null, time: e.start.slice(11, 16), done: e.done, attrs: entryAttrs(e), drag: e.it && !e.it.rrule ? `item:${e.it.id}` : e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : null })),
+      ...anytime.filter((x) => x.it.type === 'task' || x.it.date).map((x) => ({ title: x.it.title, area: x.area, task: x.it.type === 'task', done: x.o?.recurring ? x.o.done : done(x.it), attrs: `data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"`, drag: !x.it.rrule ? `item:${x.it.id}` : null })),
+    ];
+    const max = 5;
+    const cls = [d.slice(0, 7) !== S.calMonth && 'other', d === t && 'today', ['SA', 'SU'].includes(dowOf(d)) && 'wkend'].filter(Boolean).join(' ');
+    return `<div class="ncd ${cls}" data-d="${d}"><div class="ncd-h"><button class="ncd-n" data-act="pickDay" data-d="${d}" data-home="1">${Number(d.slice(8))}</button><button class="ncd-add" data-act="calAdd" data-d="${d}" aria-label="Add on ${esc(fmtDate(d))}">+</button></div>
+      <div class="ncd-l">${xs.slice(0, max).map(chip).join('')}${xs.length > max ? `<button class="nc-more" data-act="pickDay" data-d="${d}" data-home="1">+${xs.length - max} more</button>` : ''}</div></div>`;
   }).join('');
-  return `
-    <div class="cal">
-      <div class="cal-h"><button class="icon-btn" data-act="calnav" data-n="-1" aria-label="Previous month">‹</button><b>${esc(label)}</b><button class="icon-btn" data-act="calnav" data-n="1" aria-label="Next month">›</button></div>
-      <div class="cal-w">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div>
-      <div class="cal-g">${cells}</div>
-    </div>`;
+  return `<div class="ncal">
+    <div class="ncal-h"><h2 class="ncal-t">${esc(label)} <span>${y}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="calnav" data-n="-1" aria-label="Previous month">‹</button><button class="btn sm ghost" data-act="calToday">Today</button><button class="btn sm ghost" data-act="calnav" data-n="1" aria-label="Next month">›</button></div></div>
+    <div class="ncal-w">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div>
+    <div class="ncal-g">${cells}</div>
+  </div>`;
 }
 
 function openExtEvent(e) {
@@ -2405,13 +2439,12 @@ function render() {
   back.href = up ? '#/' + areaHref(up) : '#/';
   back.textContent = '‹ ' + (up ? areaLabel(up) : 'Home');
   const dd = new Date(S.day + 'T12:00:00');
-  $('#today-label').innerHTML = home || tab === 'calendar' ? `${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
+  $('#today-label').innerHTML = home || tab === 'calendar' ? `<a class="month-l" href="#/calendar">${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })} ›</a>${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
   const leafName = TREE[tab] && sub ? TREE[tab].find(([k]) => k === sub)?.[1] : null;
   const label = leafName ? leafName : tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
   const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
   $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}"><em>${dd.getDate()}</em> ${dd.toLocaleDateString(undefined, { weekday: 'long' })}</button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
   document.title = home ? 'Life' : `${label} · Life`;
-  $('#cal-btn').classList.toggle('on', tab === 'calendar');
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
@@ -2464,8 +2497,8 @@ document.addEventListener('pointerdown', (e) => {
       return;
     }
     drag.ghost.style.transform = `translate(${ev.clientX - drag.dx}px, ${ev.clientY - drag.dy}px)`;
-    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d]');
-    document.querySelectorAll('.wd.drop').forEach((w) => w !== over && w.classList.remove('drop'));
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d], .ncd[data-d]');
+    document.querySelectorAll('.wd.drop, .ncd.drop').forEach((w) => w !== over && w.classList.remove('drop'));
     if (over) over.classList.add('drop');
     drag.over = over?.dataset.d || null;
     if (ev.clientY < 90) window.scrollBy(0, -14); else if (ev.clientY > innerHeight - 90) window.scrollBy(0, 14);
@@ -2497,7 +2530,7 @@ document.addEventListener('pointerdown', (e) => {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', up);
     document.removeEventListener('pointercancel', up);
-    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop').forEach((w) => w.classList.remove('drop')); }
+    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop, .ncd.drop').forEach((w) => w.classList.remove('drop')); }
     drag = null;
   }
   document.addEventListener('pointermove', move);
@@ -2559,6 +2592,8 @@ document.addEventListener('click', async (e) => {
     }
     else if (act === 'wkShift') { S.day = addDays(S.day || today(), Number(el.dataset.n)); render(); }
     else if (act === 'wknav') { S.day = Number(el.dataset.n) > 0 ? addDays(weekStart(S.day), 7) : addDays(weekStart(S.day), -1); render(); }
+    else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
+    else if (act === 'calAdd') { openPicker({ date: el.dataset.d }); }
     else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; render(); }
     else if (act === 'triageEnd') { S.triage = null; render(); }
     else if (act === 'triageKey') { await triageKey(el.dataset.k); }
@@ -2882,6 +2917,7 @@ async function refresh() {
 document.addEventListener('focusin', (e) => { if (e.target.id === 'qin') { $('#dock').classList.add('open'); renderDockChips(); } });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'qin') setTimeout(() => { if (!$('#dock').contains(document.activeElement) && !$('#qin').value) $('#dock').classList.remove('open'); }, 150); });
 async function boot() {
+  watchPosition();
   try { await refresh(); } catch (e) { if (e.message !== 'unauthorized') view.innerHTML = `<p class="warn pad">Couldn't load: ${esc(e.message)}</p>`; }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

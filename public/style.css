@@ -1085,3 +1085,42 @@ body[data-area="home"] .lres-i.new .t { color: var(--ink); }
 .hangs.hd { justify-content: flex-end; margin-left: auto; }
 .hb .hang::after { content: "before"; font-size: 10.5px; color: var(--ink-3); margin-left: 2px; }
 .ha .hang::after { content: "after"; font-size: 10.5px; color: var(--ink-3); margin-left: 2px; }
+
+/* ---------- Notion-style month ---------- */
+.ncal { margin-top: 10px; }
+.ncal-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 2px 12px; }
+.ncal-t { margin: 0; font: italic 400 34px/1 var(--serif); }
+.ncal-t span { font: 400 16px var(--sans); font-style: normal; color: var(--ink-3); }
+.ncal-nav { display: flex; gap: 6px; }
+.ncal-w { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.ncal-w span { font-size: 12px; color: var(--ink-3); padding: 0 8px 6px; }
+.ncal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); }
+.ncd { min-height: 128px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 5px 8px; min-width: 0; transition: background .12s; }
+.ncd.wkend { background: color-mix(in srgb, var(--surface) 45%, transparent); }
+.ncd.other { opacity: .45; }
+.ncd.drop { background: color-mix(in srgb, var(--school) 14%, transparent); }
+.ncd-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.ncd-n { all: unset; cursor: pointer; font: 400 17px var(--serif); padding: 1px 7px; border-radius: 8px; color: var(--ink-2); }
+.ncd.today .ncd-n { background: var(--late); color: #fff; }
+.ncd-add { all: unset; cursor: pointer; opacity: 0; width: 22px; height: 22px; border-radius: 6px; text-align: center; line-height: 22px; color: var(--ink-3); }
+.ncd:hover .ncd-add { opacity: 1; }
+.ncd-add:hover { background: var(--surface-2); color: var(--ink); }
+.ncd-l { display: flex; flex-direction: column; gap: 3px; }
+.nc { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; border-radius: 6px; font-size: 12px; line-height: 1.25; cursor: pointer; background: color-mix(in srgb, var(--c) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c) 22%, transparent); }
+.nc:hover { background: color-mix(in srgb, var(--c) 22%, var(--surface)); }
+.nc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c); flex: none; }
+.nc-ck { width: 9px; height: 9px; border-radius: 3px; border: 1.5px solid var(--c); flex: none; }
+.nc.done { opacity: .5; }
+.nc.done .nc-t { text-decoration: line-through; }
+.nc.done .nc-ck { background: var(--c); }
+.nc-tm { color: var(--ink-3); flex: none; font-variant-numeric: tabular-nums; }
+.nc-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nc-more { all: unset; cursor: pointer; font-size: 11.5px; color: var(--ink-3); padding: 1px 6px; }
+@media (min-width: 720px) { body[data-tab="calendar"] main { max-width: 1240px; } body[data-tab="calendar"] .top { max-width: 1240px; } }
+@media (max-width: 719px) {
+  .ncd { min-height: 84px; padding: 4px 2px; }
+  .nc { padding: 2px 3px; font-size: 10.5px; gap: 3px; }
+  .nc-tm, .nc-dot { display: none; }
+  .ncal-w span { padding: 0 3px 6px; font-size: 11px; }
+}
+.month-l { color: var(--ink-3); } .month-l:hover { color: var(--ink); }
