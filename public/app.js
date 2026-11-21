@@ -391,18 +391,34 @@ let tripRender = null;
 // Where a trip starts: your current position for anything in the next 4 hours (if location is on),
 // else the place of the event just before it that day, else Home.
 let POS = null;
+// Your position is shared through your account, so the laptop (where browser location usually fails) uses the phone's.
+let posShared = 0;
+function sharePos() {
+  if (!POS || POS.src !== 'this device' || Date.now() - posShared < 120000) return;
+  posShared = Date.now();
+  saveSetting('here', { lat: POS.lat, lon: POS.lon, at: POS.at }).catch(() => {});
+}
+// Best known position: this device, else the one another device shared in the last 30 min, else where you said you are.
+function herePos() {
+  if (POS && POS.src === 'this device' && Date.now() - POS.at < 15 * 60000) return POS;
+  const h = S.settings?.here;
+  if (h?.lat && Date.now() - h.at < (h.place ? 3 * 3600e3 : 30 * 60000)) return { lat: h.lat, lon: h.lon, at: h.at, src: h.place ? `you said ${h.place}` : 'your phone' };
+  return null;
+}
 function watchPosition() {
   if (!navigator.geolocation || watchPosition.on) return;
   watchPosition.on = true;
   navigator.geolocation.watchPosition((p) => {
     const moved = !POS || Math.hypot(POS.lat - p.coords.latitude, POS.lon - p.coords.longitude) > 0.0015;
-    POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() };
+    POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now(), src: 'this device' };
+    sharePos();
     if (moved) { clearTimeout(tripRender); tripRender = setTimeout(() => render(), 500); }
   }, () => {}, { enableHighAccuracy: false, maximumAge: 120000, timeout: 20000 });
 }
 function originFor(start, dest) {
   const now = localIso(new Date());
-  if (POS && Date.now() - POS.at < 15 * 60000 && start <= addMinutes(now, 240)) return { lat: POS.lat, lon: POS.lon, name: 'here' };
+  const hp = herePos();
+  if (hp && start <= addMinutes(now, 240)) return { lat: hp.lat, lon: hp.lon, name: 'here' };
   const prev = dayEntries(start.slice(0, 10)).timed.filter((e) => e.end <= start && e.end >= addMinutes(start, -180) && e.loc && placeFor(e.loc)?.data?.lat).sort((a, b) => b.end.localeCompare(a.end))[0];
   const pp = prev && placeFor(prev.loc);
   if (pp && pp.data.lat !== dest.lat) return { lat: pp.data.lat, lon: pp.data.lon, name: pp.title };
@@ -414,7 +430,8 @@ const PT = { at: 0, by: {}, origin: null };
 function freshPos() {
   return new Promise((res) => {
     if (!navigator.geolocation) return res(null);
-    navigator.geolocation.getCurrentPosition((p) => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; res(POS); }, () => res(POS && Date.now() - POS.at < 15 * 60000 ? POS : null), { maximumAge: 30000, timeout: 8000 });
+    if (!navigator.geolocation) return res(herePos());
+    navigator.geolocation.getCurrentPosition((p) => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now(), src: 'this device' }; sharePos(); res(POS); }, (err) => { PT.err = err.code === 1 ? 'Location is blocked for this site' : 'This device can\'t find its location'; res(herePos()); }, { maximumAge: 30000, timeout: 8000 });
   });
 }
 async function refreshPlaceTimes() {
@@ -423,7 +440,7 @@ async function refreshPlaceTimes() {
   try {
     const pos = await freshPos();
     const home = placeOf('Home')?.data;
-    const o = pos ? { lat: pos.lat, lon: pos.lon, name: 'here' } : home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
+    const o = pos ? { lat: pos.lat, lon: pos.lon, name: 'here', src: pos.src } : home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
     if (!o) return;
     const now = localIso(new Date());
     const ps = places().filter((p) => p.data.lat && p.title !== 'Home');
@@ -434,7 +451,7 @@ async function refreshPlaceTimes() {
       const walk = Math.ceil((m * 1.25) / 75);
       by[p.id] = walk <= 12 ? { mode: 'walk', minutes: walk, walk } : await api(`v2/transit/go?from=${o.lat},${o.lon}&to=${p.data.lat},${p.data.lon}&depart=${now}`).catch(() => ({ mode: 'walk', minutes: walk, walk }));
     }));
-    Object.assign(PT, { at: Date.now(), by, origin: o.name });
+    Object.assign(PT, { at: Date.now(), by, origin: o.name, src: o.src || null });
     render();
   } finally { PT.busy = false; }
 }
@@ -795,7 +812,7 @@ function stream(timed, ymd = null) {
   const gaps = day >= today() ? gapsOn(day, showNow ? Math.ceil((minOf(now) + 1) / 5) * 5 : DAY_FROM).filter(([a, b]) => b - a >= 30).map(([a, b]) => ({ start: atMin(day, a), end: atMin(day, b), gap: true })) : [];
   const rows = [...groups, ...gaps].sort((x, y) => x.start.localeCompare(y.start) || (x.gap ? 1 : -1));
   const dur = (a, b) => { const m = Math.round((new Date(b) - new Date(a)) / 60000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`; };
-  const freeRow = (g) => `<div class="tl-row free"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c"><button class="free-b" data-act="fillGap" data-a="${g.start}" data-b="${g.end}"><span>${dur(g.start, g.end)} free<small>until ${fmtTime(g.end.slice(11, 16))}</small></span><i>+</i></button></div></div>`;
+  const freeRow = (g) => `<div class="tl-row gaprow"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c"><button class="free-b" data-act="fillGap" data-a="${g.start}" data-b="${g.end}"><span>${dur(g.start, g.end)} free<small>until ${fmtTime(g.end.slice(11, 16))}</small></span><i>+</i></button></div></div>`;
   return `<div class="tl">${rows.map((g) => g.gap ? `${!placed && g.start >= now ? nowRow() : ''}${freeRow(g)}` : `${!placed && g.start > now ? nowRow() : ''}<div class="tl-row"><div class="tl-t">${clock(g.start)}<small>${ampm(g.start)}</small></div><div class="tl-c">${g.items.length > 1 ? cluster(g) : single(g.items[0])}</div></div>`).join('')}${!placed && showNow ? nowRow() : ''}</div>`;
 }
 
@@ -1510,7 +1527,8 @@ function viewPlaces() {
   const t = localIso(new Date());
   const sel = ps.find((p) => p.id === S.mapPlace) || ps.find((p) => p.data.lat);
   const map = sel?.data.lat ? `<div class="map"><iframe title="Map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${sel.data.lon - 0.012},${sel.data.lat - 0.007},${sel.data.lon + 0.012},${sel.data.lat + 0.007}&layer=mapnik&marker=${sel.data.lat},${sel.data.lon}"></iframe><span class="map-l">${esc(sel.title)}</span></div>` : '';
-  const head = `<p class="small muted">${PT.at ? `Times from ${PT.origin === 'here' ? 'where you are' : 'Home'}, ${fmtTime(localIso(new Date(PT.at)).slice(11, 16))}` : 'Finding where you are…'} <button class="linkish" data-act="placeTimes">Refresh</button></p>`;
+  const head = `<div class="where-bar"><span>${PT.at ? (PT.origin === 'here' ? `Times from where you are <small>(${esc(PT.src || 'this device')})</small>` : `<b>Times from Home.</b> <small>${esc(PT.err || 'No location yet')}. Open Life on your phone once, or pick where you are.</small>`) : 'Finding where you are…'}</span>
+    <select data-act="imAt" aria-label="I'm at"><option value="">I'm at…</option>${ps.filter((p) => p.data.lat).map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join('')}</select><button class="btn sm ghost" data-act="placeTimes">Refresh</button></div>`;
   return `${map}${head}${busesNear()}<div class="list">${ps.map((pe) => {
     const p = P(pe);
     const o = openAt(p.name, t);
@@ -2947,6 +2965,15 @@ document.addEventListener('change', async (e) => {
   if (e.target.dataset.act === 'taskCheck') {
     const it = byId(e.target.closest('[data-id]').dataset.id);
     try { await patch(it.id, { status: e.target.checked ? 'done' : 'todo' }); render(); } catch (err) { toast('Error: ' + err.message); }
+    return;
+  }
+  if (e.target.dataset.act === 'imAt') {
+    const p = byId(e.target.value);
+    if (!p) return;
+    S.settings.here = { lat: p.data.lat, lon: p.data.lon, at: Date.now(), place: p.title };
+    await saveSetting('here', S.settings.here).catch(() => {});
+    POS = null; PT.err = null;
+    refreshPlaceTimes();
     return;
   }
   if (e.target.dataset.act !== 'status') return;

@@ -1191,7 +1191,7 @@ body[data-area="home"] .lres-i.new .t { color: var(--ink); }
 body[data-tab="calendar"][data-area] main, body[data-tab="calendar"][data-area] .top { max-width: 1320px; }
 
 /* free time on the day */
-.tl-row.free .tl-t { color: var(--ink-3); }
+.tl-row.gaprow .tl-t { color: var(--ink-3); }
 .free-b { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: var(--radius); border: 1.5px dashed color-mix(in srgb, var(--ok) 45%, var(--line)); background: none; color: var(--ink-2); cursor: pointer; text-align: left; font: inherit; transition: background .15s, border-color .15s; }
 .free-b span { display: flex; flex-direction: column; gap: 1px; font: italic 400 19px var(--serif); color: var(--ink); }
 .free-b small { font: 400 12.5px var(--sans); font-style: normal; color: var(--ink-3); }
@@ -1254,3 +1254,7 @@ body[data-tab="calendar"][data-area] main, body[data-tab="calendar"][data-area] 
 .ah-tree .leaf-k { display: block; }
 @media (min-width: 901px) { .ah-tree { display: flex; flex-direction: column; gap: 8px; } .ah-tree .leaf { margin: 0; } }
 @media (min-width: 720px) { body[data-area]:not([data-area="home"]) main:has(.area-home), body[data-area]:not([data-area="home"]):has(.area-home) .top { max-width: 1180px; } }
+.where-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 2px; font-size: 14px; color: var(--ink-2); }
+.where-bar > span { flex: 1 1 260px; }
+.where-bar small { color: var(--ink-3); }
+.where-bar select { width: auto; padding: 6px 10px; font-size: 13px; }
