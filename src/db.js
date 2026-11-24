@@ -1,4 +1,4 @@
-// D1 data access for Life v2. Every function takes the user id; nothing crosses users.
+// D1 data access for Life. Every function takes the user id; nothing crosses users.
 import { FORMS, TYPES, normTag, utcToLocal, isDone, formKey, doneStatus, repeatsAfter, nextAfterDone, matchQuery, splitRef, occStart, prepDue } from '../public/model.js';
 
 export const now = () => new Date().toISOString();

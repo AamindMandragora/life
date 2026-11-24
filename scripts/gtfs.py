@@ -5,12 +5,11 @@ Writes: stops (parent stops [id, name, lat, lon]), svc (date -> active service_i
 [trip_id, route label, service_id, stop_sequence, dep_min, arr_min]) for every parent stop.
 The feed covers one service period (feed_end_date in feed_info.txt); rerun when MTD publishes the next one.
 
-Usage: python3 -I migrate/gtfs.py [--env production]   (downloads the feed, writes SQL, runs wrangler)
+Usage: python3 -I scripts/gtfs.py   (downloads the feed, writes SQL, runs wrangler against production)
 """
 import csv, datetime as dt, io, json, os, subprocess, sys, tempfile, urllib.request, zipfile
 
 URL = 'https://developer.mtd.org/gtfs/google_transit.zip'
-prod = '--env' in sys.argv and sys.argv[sys.argv.index('--env') + 1] == 'production'
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 raw = urllib.request.urlopen(urllib.request.Request(URL, headers={'user-agent': 'life-gtfs'})).read()
@@ -77,6 +76,6 @@ with tempfile.NamedTemporaryFile('w', suffix='.sql', delete=False) as f:
             f.write(put(f'tt:{k}#{n}', chunk))
     path = f.name
 print(f'{len(stops)} stops, {len(tt)} timetables, {len(svc)} service days through {end}; {os.path.getsize(path) // 1024} KB SQL')
-db = 'life-prod-v2' if prod else 'life-v2'
-subprocess.run(['npx', 'wrangler', 'd1', 'execute', db, '--remote', '--file', path, *(['--env', 'production'] if prod else [])], cwd=root, check=True)
+db = 'life-prod-v2'  # the D1 database's name (D1 can't rename databases)
+subprocess.run(['npx', 'wrangler', 'd1', 'execute', db, '--remote', '--file', path], cwd=root, check=True)
 os.unlink(path)

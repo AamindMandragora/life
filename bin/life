@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// CLI for Life v2. Config: ~/.config/life/config.json -> { "url": "...", "token": "...", "feed": "..." }
-// (set LIFE_CONFIG to use another file, e.g. ~/.config/life/v2.json while testing v2)
+// CLI for Life. Config: ~/.config/life/config.json -> { "url": "...", "token": "...", "feed": "..." }
+// (set LIFE_CONFIG to use another file)
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ let cfg;
 try { cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.error(`missing ${cfgPath}`); process.exit(1); }
 
 async function api(path, method = 'GET', body) {
-  const r = await fetch(`${cfg.url}/api/v2/${path}`, { method, headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`${cfg.url}/api/${path}`, { method, headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const t = await r.text();
   if (!r.ok) throw new Error(`${r.status} ${t}`);
   return t ? JSON.parse(t) : null;
@@ -36,7 +36,7 @@ const short = (id) => id.slice(0, 8);
 const kind = (e) => e.form || e.type;
 const fmt = (e) => `${short(e.id)}  ${(e.date || '').padEnd(16)}  ${kind(e).padEnd(11)} ${(e.status || '').padEnd(10)} ${e.title}${e.rrule ? '  (' + e.rrule + ')' : ''}${e.tags?.length ? '  #' + e.tags.join(' #') : ''}`;
 
-const HELP = `life: CLI for Life v2 (${cfg.url})
+const HELP = `life: CLI for Life (${cfg.url})
 
   life today [date]                 agenda (events incl. recurring, due, overdue, calories)
   life add "<text>"                 quick-add language, e.g. life add "HW 12 374 due dec 8 9pm"

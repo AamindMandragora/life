@@ -36,7 +36,7 @@ function feedRule(rrule) {
 }
 
 export function buildFeed(all) {
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//life//v2//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Life', 'X-PUBLISHED-TTL:PT15M', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//life//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Life', 'X-PUBLISHED-TTL:PT15M', 'REFRESH-INTERVAL;VALUE=DURATION:PT15M'];
   const ds = stamp();
   const cx = context(all);
   const { forms } = cx;

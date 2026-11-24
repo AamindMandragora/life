@@ -1,7 +1,7 @@
 // Pulls new or changed items from the user's private Canvas calendar feed (secret CANVAS_ICS):
 //   Canvas assignments      -> task/assignment, tagged school + school/<code>, part-of the course
 //   Canvas calendar events  -> event, tagged the same way
-// Runs hourly from the cron and on POST /api/v2/canvas-sync (also /api/canvas-sync). No-op when CANVAS_ICS is unset.
+// Runs hourly from the cron and on POST /api/canvas-sync. No-op when CANVAS_ICS is unset.
 import { utcToLocal } from '../public/model.js';
 import * as db from './db.js';
 

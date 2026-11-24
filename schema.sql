@@ -1,4 +1,4 @@
--- Life v2 schema. Every table is scoped by user_id; the owner is 'owner'.
+-- Life schema. Every table is scoped by user_id; the owner is 'owner'.
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT,

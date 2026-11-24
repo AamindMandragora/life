@@ -1,4 +1,4 @@
-// Life v2 core model, shared by the Worker (src/) and the PWA (public/app.js).
+// Life core model, shared by the Worker (src/) and the PWA (public/app.js).
 // Pure functions only: no DOM, no fetch, no local-timezone Date math (times are floating local strings).
 
 // ---------- floating-time helpers ('YYYY-MM-DD' and 'YYYY-MM-DDTHH:MM') ----------
@@ -413,7 +413,7 @@ export function reminderLabel(e, ctx = {}) {
     case 'project': return `${e.title}${d.next ? ': ' + d.next : ''}`;
     case 'pantry': return `Use soon: ${e.title}`;
     case 'friend': return `${d.action || 'Check in with'} ${e.title}`;
-    case 'session': return `Work session: ${ctx.parent || e.title}`;
+    case 'session': return e.title || ctx.parent || 'Work session';
     default: return e.title;
   }
 }

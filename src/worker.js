@@ -1,11 +1,10 @@
-// Life v2: one Worker serving the PWA (static assets), the JSON API (v2 + v1 shim), the ICS feed, MCP and the push cron.
+// Life: one Worker serving the PWA (static assets), the JSON API, the ICS feed, MCP and the push cron.
 import { buildFeed } from './feed.js';
 import { sendPush, vapidPublicKey } from './push.js';
 import { computeReminders } from './reminders.js';
 import { utcToLocal } from '../public/model.js';
 import { handleMcp } from './mcp.js';
-import { v2, json } from './api.js';
-import { legacy } from './legacy.js';
+import { handleApi, json } from './api.js';
 import { syncCanvas } from './canvas.js';
 import { warmTransit } from './transit.js';
 import * as db from './db.js';
@@ -40,7 +39,7 @@ async function cron(env, scheduledTime) {
   await warmTransit(env, OWNER).catch((e) => console.log('transit', e.message));
 }
 
-// Endpoints shared by /api and /api/v2: external calendar proxy, web push, Canvas sync.
+// Endpoints handled before the main API: external calendar proxy, web push, Canvas sync.
 async function shared(req, env, url, uid, res, id) {
   const m = req.method;
   if (res === 'ics' && m === 'GET') {
@@ -106,9 +105,10 @@ export default {
         await db.putSetting(env, uid, 'pushcal:' + name, { updated: new Date().toISOString(), events: clean });
         return json({ ok: true, events: clean.length });
       }
-      if (p.startsWith('/api/v2') && req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-      if (p.startsWith('/api/v2')) return withCors(await api(req, env, url, p));
-      if (p.startsWith('/api/')) return await api(req, env, url, p);
+      if (p === '/api' || p.startsWith('/api/')) {
+        if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+        return withCors(await api(req, env, url, p));
+      }
     } catch (e) {
       return errJson(e);
     }
@@ -125,16 +125,15 @@ function withCors(r) {
 }
 async function api(req, env, url, p) {
   try {
-    if (p === '/api/v2' || p === '/api/v2/') return await v2(req, env, url, null);
+    const parts = p.split('/').filter(Boolean).slice(1); // after /api
+    if (parts[0] === 'v2') parts.shift(); // old /api/v2 paths keep working
+    if (!parts.length) return await handleApi(req, env, url, null);
     const who = await apiUser(req, env);
     if (!who) return json({ error: 'unauthorized' }, 401);
-    const parts = p.split('/').filter(Boolean);
-    const isV2 = parts[1] === 'v2';
-    const [res, id] = isV2 ? parts.slice(2) : parts.slice(1);
+    const [res, id] = parts;
     const sh = await shared(req, env, url, who.uid, res, id);
     if (sh) return sh;
-    if (isV2) return await v2(req, env, url, who.uid);
-    return (await legacy(req, env, url, who.uid)) || json({ error: 'not found' }, 404);
+    return await handleApi(req, env, url, who.uid);
   } catch (e) {
     return errJson(e);
   }

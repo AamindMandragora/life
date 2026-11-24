@@ -1,6 +1,6 @@
-// Life SDK: a tiny, dependency-free client for the Life v2 API. Works in browsers, Node 18+, Deno, Workers, Apps Script-like fetch environments.
-//   import { Life } from 'https://life-v2.advayth.workers.dev/sdk.js';
-//   const life = new Life({ url: 'https://life-v2.advayth.workers.dev', token: process.env.LIFE_TOKEN });
+// Life SDK: a tiny, dependency-free client for the Life API. Works in browsers, Node 18+, Deno, Workers, Apps Script-like fetch environments.
+//   import { Life } from 'https://life.advayth.workers.dev/sdk.js';
+//   const life = new Life({ url: 'https://life.advayth.workers.dev', token: process.env.LIFE_TOKEN });
 //   await life.add('HW 12 374 due dec 8 9pm');                 // quick-add language
 //   await life.task('GPU backend', { partOf: cherimoyaId });    // primitives
 //   await life.find({ tag: 'school/CS 374', open: true });
@@ -12,7 +12,7 @@ export class Life {
   }
   async req(path, { method = 'GET', body, query } = {}) {
     const qs = query ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])) : '';
-    const r = await fetch(`${this.url}/api/v2/${path}${qs}`, {
+    const r = await fetch(`${this.url}/api/${path}${qs}`, {
       method,
       headers: { 'content-type': 'application/json', ...(this.token ? { authorization: `Bearer ${this.token}` } : { 'x-life': '1' }) },
       body: body === undefined ? undefined : JSON.stringify(body),

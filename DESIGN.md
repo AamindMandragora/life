@@ -1,4 +1,4 @@
-# Life v2: design
+# Life: design
 
 One owner today, multi-user-ready. Same stack: a Cloudflare Worker, D1, and a vanilla JS PWA.
 
@@ -78,9 +78,9 @@ People are things. Reaching out is a task ("DM Ada Lovelace", linked about the p
 
 ## API, SDK, DSL
 
-- REST under `/api/v2` (documented in `API.md`, also served at `/api.md`): entries CRUD and query (type, form, tag, status, from, to, q, open), links, tags (including rename), `day/:ymd` (expanded agenda), `calories/:ymd`, `quick` (the DSL), forms, settings, tokens, export.
+- REST under `/api` (documented in `API.md`, also served at `/api.md`): entries CRUD and query (type, form, tag, status, from, to, q, open), links, tags (including rename), `day/:ymd` (expanded agenda), `calories/:ymd`, `quick` (the DSL), forms, settings, tokens, export.
 - `public/sdk.js` is a dependency-free ES module for the browser or Node: `new Life({url, token}).add(...)`.
-- The DSL is the quick-add language, shared by the app, `POST /api/v2/quick`, the CLI and MCP: `HW 11 CS 374 due dec 1 9pm #school`, `buy chicken`, `interview with Modular fri 2pm - bring resume`.
+- The DSL is the quick-add language, shared by the app, `POST /api/quick`, the CLI and MCP: `HW 11 CS 374 due dec 1 9pm #school`, `buy chicken`, `interview with Modular fri 2pm - bring resume`.
 - Legacy `/api/items`, `/api/bulk` and `/api/settings` keep working through a kind↔form shim, so v1 scripts and the old CLI survive a cut-over. `/api/pushcal/*` is unchanged.
 
 ## Auth
@@ -91,31 +91,6 @@ People are things. Reaching out is a task ("DM Ada Lovelace", linked about the p
 - OAuth sign-in with GitHub (Google uses the same code path) via `/auth/<provider>`. It is enabled when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set.
 - The owner is bound by `OWNER_GITHUB`. Other logins are refused unless `SIGNUP=open`, in which case each gets an empty account.
 - A session is an HMAC-signed cookie. Requests with cookie auth that change data must send `x-life: 1`, which blocks CSRF.
-
-## Migration (v1 kind → v2)
-
-| v1 kind    | v2 type/form          | tags                       | notes |
-|------------|-----------------------|----------------------------|-------|
-| task       | task                  | from `data.area` (life → none) | `before` → link before, `sessions[]` → session events + session-of. An area-school task naming a project → tag projects + part-of |
-| event      | event                 | none                       | minutes → column, external kept |
-| app        | task/application      | jobs                       | pipeline statuses kept |
-| jobevent   | event/interview       | jobs                       | sessions → session events |
-| startup    | thing/startup         | jobs                       | pipeline + follow-up date kept |
-| person     | thing/person          | jobs                       | pipeline + next-step date kept |
-| friend     | thing/friend          | social                     | cadence and log kept |
-| goal       | thing/goal            | goals                      | |
-| class      | thing/course          | school, school/<code>      | meeting times imported from the School calendar as recurring class events |
-| assignment | task/assignment       | school, school/<code>      | `data.class` → part-of course |
-| project    | thing/project         | projects                   | "X: Y" sub-projects → task "Y" part-of X |
-| pantry     | thing/pantry          | food                       | |
-| shop       | task/shop             | food                       | |
-| meal       | thing/meal (Recipe)   | food                       | |
-| lift       | log/lift              | gym                        | |
-| weigh      | log/weigh             | gym                        | |
-| settings.gym    | event/gym ×2 (weekday, weekend) + thing/plan | gym | overrides → occ |
-| settings.places | thing/place        | places                     | hours and travel in data |
-
-`data.notes` moves to the `notes` column. IDs are preserved.
 
 ## What could be added later
 

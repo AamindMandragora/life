@@ -8,3 +8,4 @@ meals-extra.json
 meals-extra2.json
 apps-script/
 migrate/data/
+__pycache__/

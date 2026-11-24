@@ -132,7 +132,7 @@ async function api(path, opts = {}) {
   return r.headers.get('content-type')?.includes('json') ? r.json() : r.text();
 }
 async function create(e) {
-  const made = await api('v2/entries', { method: 'POST', body: e });
+  const made = await api('entries', { method: 'POST', body: e });
   const { links = [], ...entry } = made;
   S.items.push(entry);
   S.links.push(...links);
@@ -141,21 +141,21 @@ async function create(e) {
 }
 const absorb = (xs) => { for (const r of xs || []) { const i = S.items.findIndex((x) => x.id === r.id); if (i >= 0) S.items[i] = r; } };
 async function patch(id, p) {
-  const { related, ...n } = await api('v2/entries/' + id, { method: 'PATCH', body: p });
+  const { related, ...n } = await api('entries/' + id, { method: 'PATCH', body: p });
   S.items[S.items.findIndex((i) => i.id === id)] = n;
   absorb(related); // prep tasks that followed a move
-  if (p.links?.length) { S.links = await api('v2/links'); reindex(); }
+  if (p.links?.length) { S.links = await api('links'); reindex(); }
   return n;
 }
 async function remove(id, cascade = '') {
-  const r = await api('v2/entries/' + id + (cascade ? '?cascade=' + cascade : ''), { method: 'DELETE' });
+  const r = await api('entries/' + id + (cascade ? '?cascade=' + cascade : ''), { method: 'DELETE' });
   const gone = new Set(r.deleted || [id]);
   S.items = S.items.filter((i) => !gone.has(i.id));
   S.links = S.links.filter((l) => !gone.has(l.from_id) && !gone.has(l.to_id));
   reindex();
 }
 async function link(from, to, type, offset_min = null, to_occ = null) {
-  const { related, ...l } = await api('v2/links', { method: 'POST', body: { from, to, type, offset_min, to_occ } });
+  const { related, ...l } = await api('links', { method: 'POST', body: { from, to, type, offset_min, to_occ } });
   absorb(related);
   if (S.links.some((x) => x.id === l.id)) return l;
   S.links.push(l);
@@ -163,16 +163,16 @@ async function link(from, to, type, offset_min = null, to_occ = null) {
   return l;
 }
 async function unlink(id) {
-  await api('v2/links/' + id, { method: 'DELETE' });
+  await api('links/' + id, { method: 'DELETE' });
   S.links = S.links.filter((l) => l.id !== id);
   reindex();
 }
 async function saveSetting(key, value) {
-  await api('v2/settings/' + key, { method: 'PUT', body: value });
+  await api('settings/' + key, { method: 'PUT', body: value });
   S.settings[key] = value;
 }
 async function saveTag(path, cfg) {
-  await api('v2/tags/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'PUT', body: cfg });
+  await api('tags/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'PUT', body: cfg });
   S.tags[path] = cfg;
 }
 async function setOcc(e, key, val) {
@@ -189,7 +189,7 @@ function toast(msg, action) {
 }
 
 // ---------- gym (plan thing + recurring gym events) ----------
-const planEntry = () => of('plan').find((p) => hasTag(p, 'gym')) || of('plan')[0];
+const planEntry = () => { const ps = of('plan'), gp = ps.filter((p) => hasTag(p, 'gym')); return gp.find((p) => p.data?.active) || gp[0] || ps[0]; };
 const gym = () => ({ ...DEFAULT_GYM, ...(planEntry()?.data || {}) });
 const sesName = (k) => gym().names?.[k] || k;
 const sesAbout = (k) => gym().about?.[k] || '';
@@ -263,14 +263,14 @@ function ensureEvents(fromYmd, toYmd) {
   const to = ICAL.Time.fromJSDate(new Date(toYmd + 'T23:59:59'), true);
   const out = [];
   for (const { c, comp } of S.ics) {
-    try { out.push(...expand(comp, from, to).filter((e) => !hiddenEv(e.title)).map((e) => ({ ...e, cal: c.name, color: c.color }))); }
+    try { out.push(...expand(comp, from, to).filter((e) => !hiddenEv(e.title, e.start)).map((e) => ({ ...e, cal: c.name, color: c.color }))); }
     catch (e) { S.eventErrors.push(`${c.name}: ${e.message}`); }
   }
   for (const [k, v] of Object.entries(S.settings)) {
     if (!k.startsWith('pushcal:') || !v?.events) continue;
     const name = k.slice(8);
     const color = (S.settings.calendars || []).find((c) => c.name === name)?.color || '#0f9d8a';
-    for (const e of v.events) if (e.start.slice(0, 10) <= toYmd && (e.end || e.start).slice(0, 10) >= fromYmd && !hiddenEv(e.title)) out.push({ ...e, cal: name, color });
+    for (const e of v.events) if (e.start.slice(0, 10) <= toYmd && (e.end || e.start).slice(0, 10) >= fromYmd && !hiddenEv(e.title, e.start)) out.push({ ...e, cal: name, color });
   }
   S.events = out.sort((x, y) => x.start.localeCompare(y.start));
   S.evRange = [fromYmd, toYmd];
@@ -311,7 +311,13 @@ function expand(comp, from, to) {
 function eventsOn(ymd) {
   return S.events.filter((e) => (e.allDay ? e.start <= ymd && (e.end ? e.end > ymd : e.start === ymd) : e.start.slice(0, 10) === ymd));
 }
-const hiddenEv = (title) => (S.settings.hidden_events || []).some((h) => h && title.toLowerCase().includes(h.toLowerCase()));
+// A hidden pattern can be scoped to dates: "Title @2026-11-23" or "Title @2026-11-23..2026-11-29".
+const hiddenEv = (title, start = '') => (S.settings.hidden_events || []).some((h) => {
+  if (!h) return false;
+  const m = h.match(/^(.*?)\s*@(\d{4}-\d{2}-\d{2})(?:\.\.(\d{4}-\d{2}-\d{2}))?$/);
+  if (m) { const d = start.slice(0, 10); if (d < m[2] || d > (m[3] || m[2])) return false; }
+  return title.toLowerCase().includes((m ? m[1] : h).toLowerCase());
+});
 
 // ---------- icons ----------
 const ICON = {
@@ -383,7 +389,7 @@ function mapsUrl(p, dir = true) {
     ? `https://maps.apple.com/?${dir ? `${home?.address ? `saddr=${encodeURIComponent(home.address)}&` : ''}daddr=${q}&dirflg=${mode}` : `q=${q}`}`
     : `https://www.google.com/maps/${dir ? `dir/?api=1&${home?.address ? `origin=${encodeURIComponent(home.address)}&` : ''}destination=${q}&travelmode=${p.mode === 'bus' ? 'transit' : p.mode === 'drive' ? 'driving' : 'walking'}` : `search/?api=1&query=${q}`}`;
 }
-// Leave-by from the MTD planner (/api/v2/transit/plan): bus or walk from Home, cached per event start.
+// Leave-by from the MTD planner (/api/transit/plan): bus or walk from Home, cached per event start.
 // Until the planner answers (or for places without coordinates) the place's typed travel minutes are used.
 const TRIPS = (() => { try { return JSON.parse(localStorage.getItem('life-trips') || '{}'); } catch { return {}; } })();
 const tripBusy = new Set();
@@ -449,7 +455,7 @@ async function refreshPlaceTimes() {
       const m = Math.hypot((p.data.lat - o.lat) * 111000, (p.data.lon - o.lon) * 85000);
       if (m < 120) { by[p.id] = { mode: 'here' }; return; }
       const walk = Math.ceil((m * 1.25) / 75);
-      by[p.id] = walk <= 12 ? { mode: 'walk', minutes: walk, walk } : await api(`v2/transit/go?from=${o.lat},${o.lon}&to=${p.data.lat},${p.data.lon}&depart=${now}`).catch(() => ({ mode: 'walk', minutes: walk, walk }));
+      by[p.id] = walk <= 12 ? { mode: 'walk', minutes: walk, walk } : await api(`transit/go?from=${o.lat},${o.lon}&to=${p.data.lat},${p.data.lon}&depart=${now}`).catch(() => ({ mode: 'walk', minutes: walk, walk }));
     }));
     Object.assign(PT, { at: Date.now(), by, origin: o.name, src: o.src || null });
     render();
@@ -482,7 +488,7 @@ function tripFor(start, loc) {
   const fresh = hit && !hit.partial && (!soon || Date.now() - hit.at < 120000);
   if (!fresh && !tripBusy.has(key)) {
     tripBusy.add(key);
-    api(`v2/transit/plan?from=${o.lat},${o.lon}&to=${p.lat},${p.lon}&arrive=${start}&now=${now}`)
+    api(`transit/plan?from=${o.lat},${o.lon}&to=${p.lat},${p.lon}&arrive=${start}&now=${now}`)
       .then((r) => {
         TRIPS[key] = { ...r, origin: o.name, at: Date.now() };
         for (const k in TRIPS) if (k.split('|')[1] < now) delete TRIPS[k];
@@ -667,8 +673,9 @@ function sessionFor(ymd) {
 const durOf = (it) => (it.minutes != null ? Number(it.minutes) : F(it).defaultMinutes ?? ({ person: 30 }[fk(it)] ?? 0));
 const occTitle = (o) => {
   const k = fk(o.e);
-  if (k === 'session') return blockFor(o.e) ? o.e.title : `Work on ${parentOf(o.e, 'session-of')?.title || o.e.title}`;
+  if (k === 'session') return o.e.title || parentOf(o.e, 'session-of')?.title || 'Work session';
   if (k === 'gym') {
+    if (o.e.title && o.e.title !== 'Gym') return o.e.title;
     const lifts = of('lift').filter((l) => l.date === o.start.slice(0, 10));
     const ses = sessionFor(o.start.slice(0, 10));
     return lifts.length ? lifts.map((l) => l.title).join(', ') : `Gym${ses ? ' · ' + sesName(ses) : ''}`;
@@ -718,7 +725,7 @@ function dayEntries(ymd) {
 
 const clock = (l) => { const h = Number(l.slice(11, 13)), m = l.slice(14, 16); return `${h % 12 || 12}${m !== '00' ? ':' + m : ''}`; };
 const ampm = (l) => (Number(l.slice(11, 13)) >= 12 ? 'pm' : 'am');
-const entryAttrs = (e) => (e.type === 'ext' ? `data-ev="${S.events.indexOf(e.e)}" data-act="extEvent"` : e.gym ? `data-act="go" data-href="#/gym"` : `data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''} data-act="edit"`);
+const entryAttrs = (e) => (e.type === 'ext' ? `data-ev="${S.events.indexOf(e.e)}" data-act="extEvent"` : `data-id="${e.it.id}"${e.o?.recurring ? ` data-occ="${e.o.key}"` : ''} data-act="edit"`);
 
 function streamRow0(e, dur = '') {
   const lb = e.loc && !e.done ? leaveBy(e.start, e.loc) : null;
@@ -727,7 +734,7 @@ function streamRow0(e, dur = '') {
   const meta = [when, e.loc && `<span title="${esc(e.loc)}">${esc(shortPlace(e.loc))}</span>`, closed ? '<span class="chip late">closed then</span>' : lb && esc(leaveText(e.start, e.loc))].filter(Boolean).join(' · ');
   const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
   if (e.type === 'ext') return `<div class="row ev" data-ev="${S.events.indexOf(e.e)}"><span class="dot" style="background:${color}"></span><div class="main" data-act="extEvent"><div class="t">${esc(e.title)}</div><div class="s">${meta}${e.e.cal ? ' · ' + esc(e.e.cal) : ''}</div></div></div>`;
-  if (e.gym) return `<div class="row ev ${e.done ? 'done' : ''}" data-id="${e.it.id}" data-occ="${e.o.key}" data-drag="occ:${e.it.id}:${e.o.key}"><span class="dot" style="background:${color}"></span><div class="main" data-act="go" data-href="#/gym"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div>${dur}</div></div>`;
+  if (e.gym) { const rec = e.o?.recurring; return `<div class="row ev ${e.done ? 'done' : ''}" data-id="${e.it.id}"${rec ? ` data-occ="${e.o.key}"` : ''} data-drag="${rec ? `occ:${e.it.id}:${e.o.key}` : `item:${e.it.id}`}"><span class="dot" style="background:${color}"></span><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div>${dur}</div><button class="btn sm ghost" data-act="go" data-href="#/gym">Workout</button></div>`; }
   const it = e.it, f = F(it);
   if (fk(it) === 'friend') return `<div class="row" data-id="${it.id}" data-drag="item:${it.id}"><span class="dot" style="background:${color}"></span><div class="main" data-act="edit"><div class="t">${esc(e.title)}</div><div class="s">${meta}</div></div><button class="btn sm ghost" data-act="checkin" data-type="call">Done</button></div>`;
   const occ = e.o?.recurring ? ` data-occ="${e.o.key}"` : '';
@@ -1037,6 +1044,7 @@ function openExtEvent(e) {
     <div class="sheet-h"><b>${esc(e.title)}</b><button value="cancel" class="x" aria-label="Close">×</button></div>
     <p class="small muted">${esc(fmtDate(e.start))}${e.location ? ' · ' + esc(e.location) : ''}${e.cal ? ' · ' + esc(e.cal) : ''}</p>
     <button type="button" class="btn wide" data-act="extPrep">Before-you-go list</button>
+    <button type="button" class="btn ghost wide" data-act="extSkip">Skip this one (not happening)</button>
     <label>Hide events containing<input id="hide-pat" value="${esc(e.title)}"></label>
     <button type="button" class="btn ghost wide" data-act="extHide">Hide</button>`;
   S.extEv = e;
@@ -1554,7 +1562,7 @@ async function loadBusesNear() {
   const pos = await new Promise((res) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { timeout: 8000, maximumAge: 60000 }) : res(null));
   const at = pos ? { lat: pos.latitude, lon: pos.longitude, where: 'you' } : home?.lat ? { lat: home.lat, lon: home.lon, where: 'Home' } : null;
   if (!at) { S.buses = { error: 'Location is off and Home has no coordinates.' }; return render(); }
-  try { S.buses = { stops: await api(`v2/transit/near?lat=${at.lat}&lon=${at.lon}&n=3`), where: at.where, at: Date.now() }; }
+  try { S.buses = { stops: await api(`transit/near?lat=${at.lat}&lon=${at.lon}&n=3`), where: at.where, at: Date.now() }; }
   catch (e) { S.buses = { error: e.message, where: at.where }; }
   render();
 }
@@ -2641,14 +2649,16 @@ async function moveTo(payload, ymd) {
   const [type, id, key] = payload.split(':');
   const it = byId(id);
   if (!it) return;
+  const at = ymd.length > 10 ? ymd : null; // dropped on a free block: a full date-time
   if (type === 'occ') {
     const ov = it.data.occ?.[key] || {};
     const cur = ov.start || key + it.date.slice(10);
-    if (cur.slice(0, 10) === ymd) return;
-    await setOcc(it, key, { start: ymd + cur.slice(10) });
-    toast(`Moved to ${fmtDate(ymd)}`, { label: 'Undo', fn: async () => { await setOcc(it, key, ov.start ? { start: ov.start } : { start: null }); render(); } });
+    const next = at || ymd + cur.slice(10);
+    if (cur === next) return;
+    await setOcc(it, key, { start: next });
+    toast(`Moved to ${fmtDate(next)}`, { label: 'Undo', fn: async () => { await setOcc(it, key, ov.start ? { start: ov.start } : { start: null }); render(); } });
   } else {
-    const nd = ymd + (it.date && isTimed(it.date) ? it.date.slice(10) : '');
+    const nd = at || ymd + (it.date && isTimed(it.date) ? it.date.slice(10) : '');
     await patch(id, { date: nd }); // the server re-dates its prep tasks
     toast(`Moved to ${fmtDate(nd)}`, { label: 'Undo', fn: async () => { await patch(id, { date: it.date }); render(); } });
   }
@@ -2669,10 +2679,10 @@ document.addEventListener('pointerdown', (e) => {
       return;
     }
     drag.ghost.style.transform = `translate(${ev.clientX - drag.dx}px, ${ev.clientY - drag.dy}px)`;
-    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d], .ncd[data-d]');
-    document.querySelectorAll('.wd.drop, .ncd.drop').forEach((w) => w !== over && w.classList.remove('drop'));
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d], .ncd[data-d], .free-b[data-a]');
+    document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop').forEach((w) => w !== over && w.classList.remove('drop'));
     if (over) over.classList.add('drop');
-    drag.over = over?.dataset.d || null;
+    drag.over = over ? over.dataset.d || over.dataset.a : null;
     if (ev.clientY < 90) window.scrollBy(0, -14); else if (ev.clientY > innerHeight - 90) window.scrollBy(0, 14);
   };
   const up = async () => {
@@ -2702,7 +2712,7 @@ document.addEventListener('pointerdown', (e) => {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', up);
     document.removeEventListener('pointercancel', up);
-    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop, .ncd.drop').forEach((w) => w.classList.remove('drop')); }
+    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop').forEach((w) => w.classList.remove('drop')); }
     drag = null;
   }
   document.addEventListener('pointermove', move);
@@ -2794,6 +2804,11 @@ document.addEventListener('click', async (e) => {
     else if (act === 'occSkip') { const { id, occKey: k } = S.sheet; S.sheet = null; sheet.close(); const ev = byId(id); await setOcc(ev, k, { skip: true }); toast(`Skipped ${fmtDate(k)}`, { label: 'Undo', fn: async () => { await setOcc(ev, k, { skip: null }); render(); } }); render(); }
     else if (act === 'extEvent') { e.preventDefault(); openExtEvent(S.events[Number(el.closest('[data-ev]').dataset.ev)]); }
     else if (act === 'extPrep') { const x = S.extEv; sheet.close(); openSheet('event', null, { title: x.title, date: x.allDay ? x.start.slice(0, 10) : x.start.slice(0, 16), data: { external: true, location: x.location || null } }); }
+    else if (act === 'extSkip') {
+      const x = S.extEv, pat = `${x.title} @${x.start.slice(0, 10)}`;
+      await saveSetting('hidden_events', [...new Set([...(S.settings.hidden_events || []), pat])]);
+      S.evRange = null; sheet.close(); toast(`Skipped ${x.title} on ${fmtDate(x.start.slice(0, 10))}`); render();
+    }
     else if (act === 'extHide') {
       const pat = $('#hide-pat').value.trim();
       if (!pat) return;
@@ -2933,16 +2948,16 @@ document.addEventListener('click', async (e) => {
       if ($('#tg-query')) cfg.query = $('#tg-query').value.trim() || undefined;
       if (!col.dataset.keep || col.value !== '#8a7f70') cfg.color = col.dataset.keep && col.value === '#8a7f70' ? cfg.color : col.value;
       let p = path;
-      if (to && to !== path) { await api('v2/tags/rename', { method: 'POST', body: { from: path, to } }); p = to; await refresh(); }
+      if (to && to !== path) { await api('tags/rename', { method: 'POST', body: { from: path, to } }); p = to; await refresh(); }
       await saveTag(p, cfg);
       sheet.close();
       if (S.tab === 't') location.hash = '#/t/' + p.split('/').map(encodeURIComponent).join('/');
       render();
     }
-    else if (act === 'delTag') { const path = $('#tg-path').value; if (!confirm(`Remove #${path} from everything? Entries stay.`)) return; await api('v2/tags/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' }); sheet.close(); await refresh(); location.hash = '#/'; }
-    else if (act === 'newToken') { const r = await api('v2/tokens', { method: 'POST', body: { scope: 'api', label: 'made in app' } }); const o = $('#tok-out'); o.hidden = false; o.textContent = r.token; toast('Copy it now; it will not be shown again'); }
+    else if (act === 'delTag') { const path = $('#tg-path').value; if (!confirm(`Remove #${path} from everything? Entries stay.`)) return; await api('tags/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' }); sheet.close(); await refresh(); location.hash = '#/'; }
+    else if (act === 'newToken') { const r = await api('tokens', { method: 'POST', body: { scope: 'api', label: 'made in app' } }); const o = $('#tok-out'); o.hidden = false; o.textContent = r.token; toast('Copy it now; it will not be shown again'); }
     else if (act === 'export') {
-      const data = await api('v2/export');
+      const data = await api('export');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
       a.download = `life-backup-${today()}.json`;
@@ -3086,7 +3101,7 @@ sheetForm.addEventListener('change', (e) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.loaded) refresh().catch(() => {}); });
 
 async function refresh() {
-  const all = await api('v2/all');
+  const all = await api('all');
   S.items = all.entries;
   S.links = all.links;
   S.tags = all.tags;

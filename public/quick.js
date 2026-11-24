@@ -1,4 +1,4 @@
-// The quick-add language ("DSL"), shared by the app's dock, POST /api/v2/quick, the CLI and MCP.
+// The quick-add language ("DSL"), shared by the app's dock, POST /api/quick, the CLI and MCP.
 //   buy chicken                          -> task/shop #food
 //   HW 11 374 due dec 1 9pm              -> task/assignment part-of CS 374
 //   interview with Modular fri 2pm - bring resume, notes  -> event/interview + "before" tasks

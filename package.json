@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "docs": "cp API.md public/api.md",
-    "deploy": "cp API.md public/api.md && wrangler deploy",
-    "migrate": "node migrate/migrate.mjs"
+    "deploy": "cp API.md public/api.md && wrangler deploy"
   },
   "dependencies": { "ical.js": "^2.2.1" },
   "devDependencies": { "wrangler": "^4.162.0" }

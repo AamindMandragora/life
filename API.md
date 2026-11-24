@@ -1,6 +1,6 @@
-# Life API (v2)
+# Life API
 
-Base URL: `https://life-v2.advayth.workers.dev/api/v2`.
+Base URL: `https://life.advayth.workers.dev/api`.
 
 Send `Authorization: Bearer <token>` with every request. Use `APP_TOKEN`, or make a personal token in Settings → Build your own tools (or `POST /tokens`). CORS is open, so pages on other sites can call the API with a bearer token. All bodies are JSON.
 
@@ -138,8 +138,8 @@ water plants every 3 days                     repeating task (FREQ=DAILY;INTERVA
 ## SDK
 
 ```js
-import { Life } from 'https://life-v2.advayth.workers.dev/sdk.js';
-const life = new Life({ url: 'https://life-v2.advayth.workers.dev', token: TOKEN });
+import { Life } from 'https://life.advayth.workers.dev/sdk.js';
+const life = new Life({ url: 'https://life.advayth.workers.dev', token: TOKEN });
 
 await life.add('HW 12 374 due dec 8 9pm');
 const [cherimoya] = await life.find({ form: 'project', q: 'cherimoya' });

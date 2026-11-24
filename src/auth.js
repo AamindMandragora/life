@@ -1,4 +1,4 @@
-// Auth for Life v2.
+// Auth for Life.
 // - Env tokens keep their v1 meaning and map to the owner: APP_TOKEN (bearer), MCP_TOKEN (/mcp/<t>), FEED_TOKEN (/cal/<t>.ics), PUSH_TOKEN (/api/pushcal).
 // - Per-user tokens live hashed in the tokens table (scope api | feed | mcp).
 // - Optional OAuth sign-in (GitHub, Google) sets an HMAC-signed session cookie.

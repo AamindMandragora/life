@@ -1,4 +1,4 @@
-// One day's agenda, computed on the server for the REST API (/api/v2/day), MCP get_day and the CLI.
+// One day's agenda, computed on the server for the REST API (/api/day), MCP get_day and the CLI.
 import { formKey, isDone, occurrences, isTimed, dowOf, calorieTargets, foodTotals, addDay, weekStartOf } from '../public/model.js';
 import { context } from './reminders.js';
 

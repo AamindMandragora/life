@@ -1,4 +1,4 @@
-// Life v2 REST API (/api/v2/...). See API.md.
+// Life REST API (/api/...; /api/v2/... is an alias). See API.md.
 import * as db from './db.js';
 import { FORMS, TYPES, mergeForms, doneStatus, formKey, isTimed } from '../public/model.js';
 import { parseQuick } from '../public/quick.js';
@@ -40,14 +40,15 @@ export async function quickContext(env, uid, settings) {
   };
 }
 
-export async function v2(req, env, url, uid) {
+export async function handleApi(req, env, url, uid) {
   const m = req.method;
-  const parts = url.pathname.split('/').filter(Boolean).slice(2).map(decodeURIComponent); // after /api/v2
+  const parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodeURIComponent); // after /api
+  if (parts[0] === 'v2') parts.shift(); // old /api/v2 paths keep working
   const [res, id, sub] = parts;
   const body = async () => { try { return await req.json(); } catch { throw db.httpError(400, 'Body must be JSON'); } };
   const sp = Object.fromEntries(url.searchParams);
 
-  if (!res) return json({ api: 'life', version: 2, docs: `${url.origin}/api.md`, sdk: `${url.origin}/sdk.js` });
+  if (!res) return json({ api: 'life', docs: `${url.origin}/api.md`, sdk: `${url.origin}/sdk.js` });
   if (res === 'me') return json({ user: uid });
   if (res === 'transit' && m === 'GET') return json(await transit(env, id, sp, await db.getSettings(env, uid)));
   if (res === 'all' && m === 'GET') {
