@@ -1040,7 +1040,7 @@ function specialOn(d) {
   return out;
 }
 const spIcon = (x) => ({ anniversary: '♥', birthday: '🎂' }[x.kind] || '✦');
-const spAttr = (d) => { const x = specialOn(d)[0]; return x ? ` data-sp="${esc(x.kind)}"${/^#[0-9a-f]{3,8}$/i.test(x.color || '') ? ` style="--sp:${x.color}"` : ''}` : ''; };
+const spAttr = (d, css = '') => { const x = specialOn(d)[0], c = x && /^#[0-9a-f]{3,8}$/i.test(x.color || '') ? `--sp:${x.color};` : '', st = c + css; return (x ? ` data-sp="${esc(x.kind)}"` : '') + (st ? ` style="${st}"` : ''); };
 const spShort = (x) => (x.kind === 'anniversary' && x.label ? x.label : x.title);
 function isoWeek(ymd) {
   const d = new Date(ymd + 'T12:00:00');
@@ -1141,7 +1141,7 @@ function viewWeek() {
   }).join('');
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   const gutter = `<div class="wk-g" style="height:${H}px">${hours.slice(1).map((h) => `<span style="top:${y(h * 60)}px">${h % 12 || 12}${h < 12 ? 'am' : 'pm'}</span>`).join('')}</div>`;
-  const cols = per.map((p, i) => `<div class="wk-col ${p.d === t ? 'today' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}" data-act="wkAdd" style="height:${H}px"${specialOn(p.d).length ? ` data-sp="${esc(specialOn(p.d)[0].kind)}"` : ''}>${lanes[i].map(block).join('')}${p.d === t && minOf(now) >= from * 60 && minOf(now) < to * 60 ? `<i class="wk-now" style="top:${y(minOf(now)).toFixed(1)}px"></i>` : ''}</div>`).join('');
+  const cols = per.map((p, i) => `<div class="wk-col ${p.d === t ? 'today' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}" data-act="wkAdd"${spAttr(p.d, `height:${H}px`)}>${lanes[i].map(block).join('')}${p.d === t && minOf(now) >= from * 60 && minOf(now) < to * 60 ? `<i class="wk-now" style="top:${y(minOf(now)).toFixed(1)}px"></i>` : ''}</div>`).join('');
   const a = new Date(ws + 'T12:00:00'), b = new Date(days[6] + 'T12:00:00');
   const f = (d, m) => d.toLocaleDateString(undefined, m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
   return `<div class="wkv">
