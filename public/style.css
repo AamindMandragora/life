@@ -1550,3 +1550,27 @@ body[data-cal="1"] main { padding-top: 4px; }
 .wkm .ncal-g.wkm-g { border: 0; }
 .wkm .ncd, .wkm .ncw.wkm-h { border: 0; }
 .wkm-dh { padding-bottom: 10px; }
+
+/* week body: Google Calendar style time grid, month-style blocks */
+.wkm .ncal-g.wkm-g { grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+.wkt-g { position: relative; }
+.wkt-g span { position: absolute; right: 10px; transform: translateY(-50%); font: 500 11px var(--sans); color: var(--ink-3); white-space: nowrap; }
+.wkt-c { position: relative; min-width: 0; cursor: copy; border: 0; background-image: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--line) 45%, transparent) 0 1px, transparent 1px var(--wkh, 64px)); }
+.wkt-c.wkend { background-color: color-mix(in srgb, var(--surface) 45%, transparent); }
+.wkt-c.today { background-color: color-mix(in srgb, var(--late) 4%, transparent); }
+.wkt-c[data-sp] { background-color: color-mix(in srgb, var(--sp) 6%, transparent); }
+.nc.wkb { position: absolute; box-sizing: border-box; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; padding: 4px 7px; overflow: hidden; z-index: 1; touch-action: pan-x pan-y; }
+.nc.wkb.short { flex-direction: row; align-items: center; padding: 0 6px; gap: 5px; }
+.wkb-t { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
+.wkb-t .nc-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.nc.wkb .nc-tm { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nc.wkb.live { box-shadow: 0 0 0 1.5px var(--c); }
+.nc.wkb.drag-ghost { position: fixed; }
+.wkt-c .wk-now { position: absolute; left: -1px; right: 0; height: 2px; background: var(--late); z-index: 3; pointer-events: none; transition: top .6s linear; }
+.wkt-c .wk-now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--late); }
+@media (max-width: 719px) {
+  .wkm .ncal-g.wkm-g { grid-template-columns: 34px repeat(7, minmax(0, 1fr)); }
+  .wkt-g span { right: 4px; font-size: 9px; }
+  .nc.wkb { padding: 2px 3px; font-size: 10px; }
+  .nc.wkb .nc-tm, .nc.wkb .nc-dot { display: none; }
+}

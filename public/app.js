@@ -1195,7 +1195,7 @@ function viewCalendar() {
 }
 
 // ---------- week: the day timeline, seven days side by side ----------
-const WK_H = 44; // px per hour
+const WK_H = 64; // px per hour
 // Side-by-side lanes for events that overlap, like any calendar's week view.
 function wkLanes(timed, ymd) {
   const xs = timed.map((e) => {
@@ -1230,40 +1230,51 @@ function viewWeek() {
     ...p.allday.map((e) => chip({ title: e.title, area: 'events', color: e.color, attrs: `data-ev="${S.events.indexOf(e)}" data-act="extEvent"` })),
     ...p.anytime.filter((x) => x.it.type === 'task' || x.it.date).map((x) => chip({ title: x.it.title, area: x.area, task: x.it.type === 'task', done: x.o?.recurring ? x.o.done : done(x.it), attrs: `data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"`, drag: !x.it.rrule ? `item:${x.it.id}` : null })),
   ];
-  // Rows are hours; runs of hours with nothing on any day fold into one row.
-  const byHour = per.map((p) => { const m = {}; for (const e of p.timed.filter((e) => e.start.slice(0, 10) === p.d).sort((a, b) => a.start.localeCompare(b.start))) (m[+e.start.slice(11, 13)] ||= []).push(e); return m; });
-  const busy = new Set(byHour.flatMap((m) => Object.keys(m).map(Number)));
-  const nowH = new Date().getHours();
-  const thisWeek = t >= ws && t <= days[6];
-  if (thisWeek) busy.add(nowH);
-  const from = Math.min(8, ...busy), to = Math.max(21, ...busy);
-  const rows = [];
-  for (let h = from; h <= to; h++) {
-    if (busy.has(h) || !rows.length || !rows.at(-1).empty) rows.push({ a: h, b: h, empty: !busy.has(h) });
-    else rows.at(-1).b = h;
-  }
-  const hl = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+  // Below the day headers: a Google Calendar style time grid, every hour the same height, blocks sized to their length.
+  const lanes = per.map((p) => wkLanes(p.timed, p.d));
+  const all = lanes.flat();
+  const from = 0, to = 24; // the whole day, every hour, even the empty ones
+  S.wkFrom = from;
+  const H = (to - from) * WK_H;
+  const y = (m) => ((m - from * 60) / 60) * WK_H;
   const wkend = (d) => ['SA', 'SU'].includes(dowOf(d));
+  const block = (x) => {
+    const e = x.e;
+    const col = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
+    const top = y(x.a), h = Math.max(18, y(x.b) - top - 2);
+    const drag = e.type === 'ext' ? '' : ` data-drag="${e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : `item:${e.it.id}`}"`;
+    const s0 = fmtTime(e.start.slice(11, 16)), s1 = fmtTime(e.end.slice(11, 16));
+    const live = e.start.slice(0, 10) === t && e.start <= now && now < e.end;
+    const short = h < 40;
+    return `<div class="nc wkb ${e.done ? 'done' : ''} ${short ? 'short' : ''} ${live ? 'live' : ''}" style="--c:${col};top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${x.c} * 100% / ${x.n} + 2px);width:calc(100% / ${x.n} - 5px)" ${entryAttrs(e)}${drag} title="${esc(e.title)} · ${esc(s0)}–${esc(s1)}">${short ? `<i class="nc-dot"></i><span class="nc-tm">${esc(s0.replace(':00', ''))}</span><span class="nc-t">${esc(e.title)}</span>` : `<span class="wkb-t" style="-webkit-line-clamp:${Math.max(1, Math.floor((h - 26) / 16))}"><i class="nc-dot"></i>${esc(e.title)}</span><span class="nc-tm">${esc(s0)} – ${esc(s1)}${e.loc ? ' · ' + esc(shortPlace(e.loc)) : ''}</span>`}</div>`;
+  };
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  const hl = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+  const gutter = `<div class="wkt-g" style="height:${H}px">${hours.slice(1).map((h) => `<span style="top:${y(h * 60)}px">${hl(h)}</span>`).join('')}</div>`;
+  const cols = per.map((p, i) => `<div class="wk-col wkt-c ${p.d === t ? 'today' : ''} ${wkend(p.d) ? 'wkend' : ''}" data-d="${p.d}" data-act="wkAdd"${spAttr(p.d, `height:${H}px`)}>${lanes[i].map(block).join('')}${p.d === t && minOf(now) >= from * 60 && minOf(now) < to * 60 ? `<i class="wk-now" style="top:${y(minOf(now)).toFixed(1)}px"></i>` : ''}</div>`).join('');
   const head = `<span class="ncw-h"></span>${per.map((p) => {
     const dd = new Date(p.d + 'T12:00:00'), sp = specialOn(p.d);
     return `<div class="ncd wkm-dh ${p.d === t ? 'today' : ''} ${wkend(p.d) ? 'wkend' : ''}" data-d="${p.d}"${spAttr(p.d)}><div class="ncd-h"><span class="wkm-dn"><button class="ncd-n" data-act="pickDay" data-d="${p.d}" data-home="1">${dd.getDate()}</button><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>${sp.length ? `<span class="sp-l" title="${esc(sp.map((x) => x.title + (x.label ? ' · ' + x.label : '')).join(', '))}">${spIcon(sp[0])}<span>${esc(spShort(sp[0]))}</span></span>` : ''}<button class="ncd-add" data-act="calAdd" data-d="${p.d}" aria-label="Add on ${esc(fmtDate(p.d))}">+</button></div><div class="ncd-l">${anyChips(p).join('')}</div></div>`;
   }).join('')}`;
-  const body = rows.map((r) => `<div class="ncw wkm-h ${r.empty ? 'empty' : ''} ${thisWeek && nowH >= r.a && nowH <= r.b ? 'now' : ''}"><span>${r.a === r.b ? hl(r.a) : `${hl(r.a)}–${hl(r.b + 1)}`}</span></div>${per.map((p, i) => {
-    const xs = r.empty ? [] : (byHour[i][r.a] || []);
-    const isNow = p.d === t && nowH >= r.a && nowH <= r.b;
-    return `<div class="ncd wkm-c ${r.empty ? 'empty' : ''} ${p.d === t ? 'today' : ''} ${isNow ? 'now' : ''} ${wkend(p.d) ? 'wkend' : ''}" data-d="${p.d}" data-m="${r.a * 60}" data-act="wkmAdd"${spAttr(p.d)}><div class="ncd-l">${xs.map(timedChip).join('')}</div></div>`;
-  }).join('')}`).join('');
   const a = new Date(ws + 'T12:00:00'), b = new Date(days[6] + 'T12:00:00');
   const f = (d, m) => d.toLocaleDateString(undefined, m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
   return `<div class="ncal wkv wkm">
     <div class="ncal-h"><h2 class="ncal-t">${esc(f(a, true))} – ${esc(f(b, a.getMonth() !== b.getMonth()))} <span>${b.getFullYear()}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="wkShift" data-n="-7" aria-label="Previous week">‹</button><button class="btn sm ghost" data-act="wkToday">Today</button><button class="btn sm ghost" data-act="wkShift" data-n="7" aria-label="Next week">›</button></div></div>
-    <div class="ncal-g wkm-g">${head}${body}</div>
+    <div class="ncal-g wkm-g">${head}${gutter}${cols}</div>
   </div>`;
 }
 // Keep the week's scroll position across re-renders; on a new week, scroll to now (or 8am) and to the selected day.
 function wkScroll(prev) {
   const sc = $('.wk-s');
-  if (!sc) return;
+  if (!sc) {
+    // Page-scrolled week: on a new week, bring the current time (or 8am) into view.
+    const ws = $('.wkm-g .wk-col')?.dataset.d;
+    if (!ws || (prev && prev.ws === ws)) return;
+    const n = $('.wkt-c .wk-now'), col = $('.wkt-c');
+    const top = n ? n.getBoundingClientRect().top : col ? col.getBoundingClientRect().top + (8 - (S.wkFrom || 0)) * WK_H : null;
+    if (top != null) window.scrollTo({ top: Math.max(0, top + scrollY - 220) });
+    return;
+  }
   if (prev && prev.ws === sc.dataset.ws) { sc.scrollTop = prev.top; sc.scrollLeft = prev.left; return; }
   const t = today(), ws = sc.dataset.ws;
   const hr = ws === weekStart(t) ? Math.max(0, new Date().getHours() - 1) : 8;
@@ -2860,7 +2871,7 @@ function homeTiles() {
 
 const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, week: viewWeek, tasks: viewTasksPage, more: viewMore };
 function render() {
-  const wkPrev = (() => { const sc = $('.wk-s'); return sc ? { ws: sc.dataset.ws, top: sc.scrollTop, left: sc.scrollLeft } : null; })();
+  const wkPrev = (() => { const sc = $('.wk-s'); if (sc) return { ws: sc.dataset.ws, top: sc.scrollTop, left: sc.scrollLeft }; const c = $('.wkm-g .wk-col'); return c ? { ws: c.dataset.d } : null; })();
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
   if (tab === 't') { S.tagPath = parts.slice(1).join('/'); sub = null; }
@@ -3434,3 +3445,9 @@ addEventListener('keydown', (e) => {
     else if ('tnpdx'.includes(k) && k.length === 1) { e.preventDefault(); triageKey(k); }
   } else if (k === 'c' && (S.tab === 'home' || S.tab === 'tasks') && triageQueue().length) { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
 });
+
+// The week's now-line moves with the clock, minute by minute.
+setInterval(() => {
+  const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+  document.querySelectorAll('.wkt-c .wk-now').forEach((el) => { el.style.top = (((m - (S.wkFrom || 0) * 60) / 60) * WK_H).toFixed(1) + 'px'; });
+}, 30000);
