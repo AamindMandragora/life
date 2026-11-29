@@ -2755,7 +2755,9 @@ const taskList = (xs) => `<div class="list">${xs.map(taskRow).join('')}</div>`;
 function taskGroups() {
   const t = today(), wk = addDays(t, 7);
   const cat = S.tab === 'tasks' && S.cat && S.cat !== 'all' ? S.cat : null;
-  const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i) && (!cat || areaOf(i) === cat));
+  // Applications waiting on the company aren't to-dos: they live on the Jobs page until the stage changes.
+  const waiting = (i) => ['applied', 'rejected', 'ghosted', 'offer'].includes(i.status);
+  const all = S.items.filter((i) => i.type === 'task' && fk(i) !== 'shop' && !done(i) && !waiting(i) && (!cat || areaOf(i) === cat));
   const due = (i) => (i.rrule ? nextOcc(i)?.start : i.date)?.slice(0, 10) || null;
   const g = { overdue: [], today: [], risk: [], soon: [], later: [], someday: [] };
   for (const i of all) {
