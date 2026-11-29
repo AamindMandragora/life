@@ -396,7 +396,15 @@ const tripBusy = new Set();
 let tripRender = null;
 // Where a trip starts: your current position for anything in the next 4 hours (if location is on),
 // else the place of the event just before it that day, else Home.
-let POS = null;
+// The last fix is cached on this device so opening the app never has to ask for location.
+let POS = (() => { try { const c = JSON.parse(localStorage.getItem('life-pos') || 'null'); return c?.lat ? { ...c, src: 'this device' } : null; } catch { return null; } })();
+const keepPos = (p) => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now(), src: 'this device' }; try { localStorage.setItem('life-pos', JSON.stringify({ lat: POS.lat, lon: POS.lon, at: POS.at })); } catch {} sharePos(); return POS; };
+// Location is only requested after you ask for it (Refresh, Buses near you); once allowed it's used quietly.
+let geoState = 'prompt';
+async function geoAllowed() {
+  try { const st = await navigator.permissions?.query({ name: 'geolocation' }); if (st) { geoState = st.state; st.onchange = () => { geoState = st.state; if (geoState === 'granted') watchPosition(); }; } } catch {}
+  return geoState === 'granted';
+}
 // Your position is shared through your account, so the laptop (where browser location usually fails) uses the phone's.
 let posShared = 0;
 function sharePos() {
@@ -411,13 +419,12 @@ function herePos() {
   if (h?.lat && Date.now() - h.at < (h.place ? 3 * 3600e3 : 30 * 60000)) return { lat: h.lat, lon: h.lon, at: h.at, src: h.place ? `you said ${h.place}` : 'your phone' };
   return null;
 }
-function watchPosition() {
-  if (!navigator.geolocation || watchPosition.on) return;
+async function watchPosition() {
+  if (!navigator.geolocation || watchPosition.on || !(await geoAllowed())) return;
   watchPosition.on = true;
   navigator.geolocation.watchPosition((p) => {
     const moved = !POS || Math.hypot(POS.lat - p.coords.latitude, POS.lon - p.coords.longitude) > 0.0015;
-    POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now(), src: 'this device' };
-    sharePos();
+    keepPos(p);
     if (moved) { clearTimeout(tripRender); tripRender = setTimeout(() => render(), 500); }
   }, () => {}, { enableHighAccuracy: false, maximumAge: 120000, timeout: 20000 });
 }
@@ -433,18 +440,18 @@ function originFor(start, dest) {
 }
 // Live travel time to every place, from where you are (Home if location is off). Refreshed when Places opens.
 const PT = { at: 0, by: {}, origin: null };
-function freshPos() {
-  return new Promise((res) => {
-    if (!navigator.geolocation) return res(null);
+function freshPos(ask = false) {
+  return new Promise(async (res) => {
     if (!navigator.geolocation) return res(herePos());
-    navigator.geolocation.getCurrentPosition((p) => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now(), src: 'this device' }; sharePos(); res(POS); }, (err) => { PT.err = err.code === 1 ? 'Location is blocked for this site' : 'This device can\'t find its location'; res(herePos()); }, { maximumAge: 30000, timeout: 8000 });
+    if (!ask && !(await geoAllowed())) { if (!herePos()) PT.err = 'Location not used yet'; return res(herePos()); }
+    navigator.geolocation.getCurrentPosition((p) => { res(keepPos(p)); watchPosition(); }, (err) => { PT.err = err.code === 1 ? 'Location is blocked for this site' : 'This device can\'t find its location'; res(herePos()); }, { maximumAge: 30000, timeout: 8000 });
   });
 }
-async function refreshPlaceTimes() {
+async function refreshPlaceTimes(ask = false) {
   if (PT.busy) return;
   PT.busy = true;
   try {
-    const pos = await freshPos();
+    const pos = await freshPos(ask);
     const home = placeOf('Home')?.data;
     const o = pos ? { lat: pos.lat, lon: pos.lon, name: 'here', src: pos.src } : home?.lat ? { lat: home.lat, lon: home.lon, name: 'Home' } : null;
     if (!o) return;
@@ -884,7 +891,7 @@ function viewHome() {
   ensureEvents(addDays(weekStart(d), -1), addDays(weekStart(d), 15));
   const wide = window.matchMedia('(min-width: 720px)').matches;
   const cur = S.view === 'tasks' ? 'tasks' : 'day';
-  const seg = wide ? '' : `<div class="vseg">${[['day', 'Day'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const seg = wide ? '' : `<div class="vseg">${[['day', 'Day'], ['tasks', 'Tasks']].map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="setView" data-v="${v}">${l}</button>`).join('')}<button data-act="go" data-href="#/week">Week</button></div>`;
   const errs = S.eventErrors.map((e) => `<p class="warn small">${esc(e)}</p>`).join('');
   const { timed, allday } = dayEntries(d);
   const t = today();
@@ -892,7 +899,7 @@ function viewHome() {
   const hero = d === t ? nextUp() : '';
   const dayHtml = `${hero}${pills}${stream(timed, d) || `<p class="empty center">Nothing ${d === t ? 'today' : 'on this day'}</p>`}${errs}`;
   const tasksHtml = tasksPanel(false);
-  if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day <a class="h-link" href="#/calendar">Month ›</a></h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
+  if (wide) return `${weekBar()}${homeTiles()}<div class="home-wide"><div class="hw-day"><h2 class="serif-h">The day ${wkSeg('day')}</h2>${dayHtml}</div><aside class="hw-side"><h2 class="serif-h">Tasks</h2>${tasksHtml}</aside></div>`;
   return `${weekBar()}${homeTiles()}${seg}${cur === 'day' ? dayHtml : tasksHtml}`;
 }
 const anRows = (xs) => (xs.length ? `<div class="list">${xs.sort((a, b) => (a.o?.start || a.it.date || '').localeCompare(b.o?.start || b.it.date || '')).map((x) => (x.o?.recurring ? occListRow(x.o) : row(x.it, { showKind: true }))).join('')}</div>` : '');
@@ -1036,6 +1043,91 @@ function viewCalendar() {
     <div class="ncal-w">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div>
     <div class="ncal-g">${cells}</div>
   </div>`;
+}
+
+// ---------- week: the day timeline, seven days side by side ----------
+const WK_H = 48; // px per hour
+const wkSeg = (cur) => `<div class="vseg dw">${[['day', 'Day', '#/'], ['week', 'Week', '#/week'], ['month', 'Month', '#/calendar']].map(([k, l, h]) => `<button class="${cur === k ? 'on' : ''}" data-act="go" data-href="${h}">${l}</button>`).join('')}</div>`;
+// Side-by-side lanes for events that overlap, like any calendar's week view.
+function wkLanes(timed, ymd) {
+  const xs = timed.map((e) => {
+    const a = minOf(e.start), b = e.end.slice(0, 10) > ymd ? 24 * 60 : e.end < e.start ? a : minOf(e.end);
+    return { e, a, b: Math.max(b, a + 15) };
+  }).sort((x, y) => x.a - y.a || y.b - x.b);
+  const out = [];
+  let group = [], gEnd = -1;
+  const flush = () => {
+    const lanes = [];
+    for (const x of group) { let c = lanes.findIndex((end) => end <= x.a); if (c < 0) { c = lanes.length; lanes.push(0); } lanes[c] = x.b; x.c = c; }
+    for (const x of group) x.n = lanes.length;
+    out.push(...group); group = [];
+  };
+  for (const x of xs) { if (group.length && x.a >= gEnd) flush(); group.push(x); gEnd = Math.max(gEnd, x.b); }
+  if (group.length) flush();
+  return out;
+}
+function viewWeek() {
+  const ws = weekStart(S.day || today()), t = today(), now = localIso(new Date());
+  const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+  ensureEvents(addDays(ws, -1), addDays(ws, 8));
+  const per = days.map((d) => ({ d, ...dayEntries(d) }));
+  const lanes = per.map((p) => wkLanes(p.timed, p.d));
+  const all = lanes.flat();
+  const from = Math.max(0, Math.min(7, ...all.map((x) => Math.floor(x.a / 60))));
+  const to = Math.min(24, Math.max(22, ...all.map((x) => Math.ceil(x.b / 60))));
+  S.wkFrom = from;
+  const H = (to - from) * WK_H;
+  const y = (m) => ((m - from * 60) / 60) * WK_H;
+  const block = (x) => {
+    const e = x.e;
+    const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
+    const top = y(x.a), h = Math.max(16, y(x.b) - top - 2);
+    const drag = e.type === 'ext' ? '' : ` data-drag="${e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : `item:${e.it.id}`}"`;
+    const when = `${fmtTime(e.start.slice(11, 16))}–${fmtTime(e.end.slice(11, 16))}`;
+    const live = e.start.slice(0, 10) === t && e.start <= now && now < e.end;
+    return `<div class="wb ${e.done ? 'done' : ''} ${h < 30 ? 'short' : ''} ${live ? 'live' : ''}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${x.c} * 100% / ${x.n});width:calc(100% / ${x.n} - 3px);--c:${color}" ${entryAttrs(e)}${drag} title="${esc(e.title)} · ${esc(when)}"><b>${esc(e.title)}</b><span>${esc(fmtTime(e.start.slice(11, 16)))}${e.loc && h >= 46 ? ' · ' + esc(shortPlace(e.loc)) : ''}</span></div>`;
+  };
+  const chip = (x) => {
+    if (x.ext) return `<button class="wk-c" style="--c:${esc(x.ext.color || 'var(--cal)')}" data-ev="${S.events.indexOf(x.ext)}" data-act="extEvent">${esc(x.ext.title)}</button>`;
+    const dn = x.o?.recurring ? x.o.done : done(x.it);
+    return `<button class="wk-c ${x.it.type === 'task' ? 'task' : ''} ${dn ? 'done' : ''}" style="--c:${colorOf(x.area)}" data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"${!x.it.rrule ? ` data-drag="item:${x.it.id}"` : ''}>${esc(x.it.title)}</button>`;
+  };
+  const heads = per.map((p) => {
+    const xs = [...p.allday.map((ext) => ({ ext })), ...p.anytime.filter((x) => x.it.type === 'task' || x.it.date)];
+    const dd = new Date(p.d + 'T12:00:00');
+    return `<div class="wk-dh ${p.d === t ? 'today' : ''} ${p.d < t ? 'past' : ''}" data-d="${p.d}"><button class="wk-dn" data-act="pickDay" data-d="${p.d}" data-home="1"><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small><b>${dd.getDate()}</b></button>
+      <div class="wk-ad">${xs.slice(0, 3).map(chip).join('')}${xs.length > 3 ? `<button class="wk-c more" data-act="pickDay" data-d="${p.d}" data-home="1">+${xs.length - 3}</button>` : ''}</div></div>`;
+  }).join('');
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  const gutter = `<div class="wk-g" style="height:${H}px">${hours.slice(1).map((h) => `<span style="top:${y(h * 60)}px">${h % 12 || 12}${h < 12 ? 'am' : 'pm'}</span>`).join('')}</div>`;
+  const cols = per.map((p, i) => `<div class="wk-col ${p.d === t ? 'today' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}" data-act="wkAdd" style="height:${H}px">${lanes[i].map(block).join('')}${p.d === t && minOf(now) >= from * 60 && minOf(now) < to * 60 ? `<i class="wk-now" style="top:${y(minOf(now)).toFixed(1)}px"></i>` : ''}</div>`).join('');
+  const a = new Date(ws + 'T12:00:00'), b = new Date(days[6] + 'T12:00:00');
+  const f = (d, m) => d.toLocaleDateString(undefined, m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
+  return `<div class="wkv">
+    <div class="ncal-h"><h2 class="ncal-t">${esc(f(a, true))} – ${esc(f(b, a.getMonth() !== b.getMonth()))} <span>${b.getFullYear()}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="wkShift" data-n="-7" aria-label="Previous week">‹</button><button class="btn sm ghost" data-act="wkToday">Today</button><button class="btn sm ghost" data-act="wkShift" data-n="7" aria-label="Next week">›</button></div></div>
+    ${wkSeg('week')}
+    <div class="wk-s" style="--hh:${WK_H}px" data-ws="${ws}"><div class="wk-grid" style="--from:${from}">
+      <div class="wk-corner"></div>${heads}${gutter}${cols}
+    </div></div>
+  </div>`;
+}
+// Keep the week's scroll position across re-renders; on a new week, scroll to now (or 8am) and to the selected day.
+function wkScroll(prev) {
+  const sc = $('.wk-s');
+  if (!sc) return;
+  if (prev && prev.ws === sc.dataset.ws) { sc.scrollTop = prev.top; sc.scrollLeft = prev.left; return; }
+  const t = today(), ws = sc.dataset.ws;
+  const hr = ws === weekStart(t) ? Math.max(0, new Date().getHours() - 1) : 8;
+  sc.scrollTop = Math.max(0, (hr - (S.wkFrom || 0)) * WK_H);
+  const col = sc.querySelector(`.wk-col[data-d="${S.day >= ws && S.day <= addDays(ws, 6) ? S.day : t}"]`);
+  const g = sc.querySelector('.wk-g');
+  if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = col.offsetLeft - (g?.offsetWidth || 0);
+}
+// Minute of the day under a point in a week column, snapped to 15.
+function wkMinAt(col, clientY) {
+  const r = col.getBoundingClientRect();
+  const m = (S.wkFrom || 0) * 60 + ((clientY - r.top) / WK_H) * 60;
+  return Math.max(0, Math.min(24 * 60 - 15, Math.round(m / 15) * 15));
 }
 
 function openExtEvent(e) {
@@ -1535,7 +1627,7 @@ function viewPlaces() {
   const t = localIso(new Date());
   const sel = ps.find((p) => p.id === S.mapPlace) || ps.find((p) => p.data.lat);
   const map = sel?.data.lat ? `<div class="map"><iframe title="Map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${sel.data.lon - 0.012},${sel.data.lat - 0.007},${sel.data.lon + 0.012},${sel.data.lat + 0.007}&layer=mapnik&marker=${sel.data.lat},${sel.data.lon}"></iframe><span class="map-l">${esc(sel.title)}</span></div>` : '';
-  const head = `<div class="where-bar"><span>${PT.at ? (PT.origin === 'here' ? `Times from where you are <small>(${esc(PT.src || 'this device')})</small>` : `<b>Times from Home.</b> <small>${esc(PT.err || 'No location yet')}. Open Life on your phone once, or pick where you are.</small>`) : 'Finding where you are…'}</span>
+  const head = `<div class="where-bar"><span>${PT.at ? (PT.origin === 'here' ? `Times from where you are <small>(${esc(PT.src || 'this device')})</small>` : `<b>Times from Home.</b> <small>${esc(PT.err || 'No location yet')}. Tap Refresh to use your location, or pick where you are.</small>`) : 'Finding where you are…'}</span>
     <select data-act="imAt" aria-label="I'm at"><option value="">I'm at…</option>${ps.filter((p) => p.data.lat).map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join('')}</select><button class="btn sm ghost" data-act="placeTimes">Refresh</button></div>`;
   return `${map}${head}${busesNear()}<div class="list">${ps.map((pe) => {
     const p = P(pe);
@@ -1559,8 +1651,8 @@ function busesNear() {
 async function loadBusesNear() {
   S.buses = { loading: true }; render();
   const home = placeOf('Home')?.data;
-  const pos = await new Promise((res) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { timeout: 8000, maximumAge: 60000 }) : res(null));
-  const at = pos ? { lat: pos.latitude, lon: pos.longitude, where: 'you' } : home?.lat ? { lat: home.lat, lon: home.lon, where: 'Home' } : null;
+  const pos = await freshPos(true);
+  const at = pos ? { lat: pos.lat, lon: pos.lon, where: 'you' } : home?.lat ? { lat: home.lat, lon: home.lon, where: 'Home' } : null;
   if (!at) { S.buses = { error: 'Location is off and Home has no coordinates.' }; return render(); }
   try { S.buses = { stops: await api(`transit/near?lat=${at.lat}&lon=${at.lon}&n=3`), where: at.where, at: Date.now() }; }
   catch (e) { S.buses = { error: e.message, where: at.where }; }
@@ -2592,8 +2684,9 @@ function homeTiles() {
   return `<nav class="areas-nav">${HOME_AREAS.map((a) => `<a class="an" href="#/${a}" style="--c:${colorOf(a)}"><span class="an-i">${icon(tagCfg(a).icon || a, 18)}</span><span class="an-t">${esc(areaLabel(a))}</span><span class="an-s">${esc(st[a] || '')}</span></a>`).join('')}</nav>`;
 }
 
-const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, tasks: () => tasksPanel(true) };
+const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, week: viewWeek, tasks: () => tasksPanel(true) };
 function render() {
+  const wkPrev = (() => { const sc = $('.wk-s'); return sc ? { ws: sc.dataset.ws, top: sc.scrollTop, left: sc.scrollLeft } : null; })();
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
   if (tab === 't') { S.tagPath = parts.slice(1).join('/'); sub = null; }
@@ -2607,7 +2700,7 @@ function render() {
   S.sub = sub || null;
   S.day ||= today();
   const home = tab === 'home';
-  const area = tab === 't' ? tagTop(S.tagPath || '') : tab === 'e' ? areaOf(byId(S.entryId)) : tab;
+  const area = tab === 't' ? tagTop(S.tagPath || '') : tab === 'e' ? areaOf(byId(S.entryId)) : tab === 'week' ? 'calendar' : tab;
   document.body.dataset.area = home ? 'home' : BUILTIN.has(area) ? area : 'custom';
   document.body.dataset.tab = tab;
   document.body.style.setProperty('--area', home ? '' : colorOf(area));
@@ -2618,24 +2711,25 @@ function render() {
   back.href = up ? '#/' + areaHref(up) : '#/';
   back.textContent = '‹ ' + (up ? areaLabel(up) : 'Home');
   const dd = new Date(S.day + 'T12:00:00');
-  $('#today-label').innerHTML = home || tab === 'calendar' ? `<a class="month-l" href="#/calendar">${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })} ›</a>${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
+  $('#today-label').innerHTML = home || tab === 'calendar' || tab === 'week' ? `<a class="month-l" href="#/calendar">${dd.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })} ›</a>${S.day !== today() ? ` <button class="today-btn" data-act="pickDay" data-d="${today()}">Today</button>` : ''}` : tab === 'e' && byId(S.entryId) ? esc(F(byId(S.entryId)).label) : '';
   const leafName = TREE[tab] && sub ? TREE[tab].find(([k]) => k === sub)?.[1] : null;
-  const label = leafName ? leafName : tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : areaLabel(tab);
-  const ic = tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
+  const label = leafName ? leafName : tab === 'tasks' ? 'Tasks' : tab === 't' ? areaLabel(S.tagPath) : tab === 'e' ? byId(S.entryId)?.title || '' : tab === 'calendar' ? 'Month' : tab === 'week' ? 'Week' : areaLabel(tab);
+  const ic = tab === 'week' ? 'calendar' : tab === 't' ? tagCfg(tagTop(S.tagPath)).icon || 'tag' : tab === 'e' ? (PICK.flatMap(([, k]) => k).find(([k]) => k === fk(byId(S.entryId) || {}))?.[1] || 'thing') : tagCfg(tab).icon || (tab === 'tasks' ? 'task' : tab);
   $('#title').innerHTML = home ? `<button class="title-btn" data-act="pickDay" data-d="${today()}"><em>${dd.getDate()}</em> ${dd.toLocaleDateString(undefined, { weekday: 'long' })}</button>` : `<span class="h-i">${icon(ic, 26)}</span>${esc(label)}`;
   document.title = home ? 'Life' : `${label} · Life`;
   $('#tasks-btn')?.classList.toggle('on', tab === 'tasks');
   const qin = $('#qin');
   if (qin) qin.placeholder = tab === 'e' && byId(S.entryId) ? `Add to ${byId(S.entryId).title}…` : pageTag() ? `Add to ${areaLabel(pageTag())}…` : `Add to ${S.day === today() ? 'today' : dd.toLocaleDateString(undefined, { weekday: 'long' })}…`;
-  const nav = ['home', 'calendar', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
+  const nav = ['home', 'calendar', 'week', 'places', 'e', 'tasks'].includes(tab) ? '' : weekNav();
   const treePage = TREE[tab] && !sub ? areaHome(tab) : tab === 'projects' && sub === 'tasks' || tab === 'social' && sub === 'tasks' ? areaTaskPage(tab) : null;
   view.innerHTML = (treePage && !sub ? '' : nav) + (treePage ?? (tab === 't' ? viewTag(S.tagPath) : tab === 'e' ? viewEntry(S.entryId) : VIEWS[tab]()));
   fades(view);
   mountWidgets(view);
+  if (tab === 'week') wkScroll(wkPrev);
 }
 function fabForm() {
   const map = {
-    home: 'task', tasks: 'task', gym: 'task', calendar: 'task', places: 'place', projects: 'task', social: 'friend', goals: 'goal',
+    home: 'task', tasks: 'task', gym: 'task', calendar: 'task', week: 'task', places: 'place', projects: 'task', social: 'friend', goals: 'goal',
     food: { today: 'food', cook: 'meal', meals: 'meal', have: 'pantry', buy: 'shop' },
     jobs: { pipeline: 'application', events: 'interview', startups: 'startup', people: 'person', playbook: 'person' },
     school: { due: 'assignment', classes: 'course', week: 'class' },
@@ -2679,11 +2773,22 @@ document.addEventListener('pointerdown', (e) => {
       return;
     }
     drag.ghost.style.transform = `translate(${ev.clientX - drag.dx}px, ${ev.clientY - drag.dy}px)`;
-    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d], .ncd[data-d], .free-b[data-a]');
-    document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop').forEach((w) => w !== over && w.classList.remove('drop'));
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wd[data-d], .ncd[data-d], .free-b[data-a], .wk-col[data-d], .wk-dh[data-d]');
+    document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop, .wk-col.drop, .wk-dh.drop').forEach((w) => w !== over && w.classList.remove('drop'));
     if (over) over.classList.add('drop');
     drag.over = over ? over.dataset.d || over.dataset.a : null;
-    if (ev.clientY < 90) window.scrollBy(0, -14); else if (ev.clientY > innerHeight - 90) window.scrollBy(0, 14);
+    const sc = drag.src.closest('.wk-s');
+    if (over?.classList.contains('wk-col')) {
+      const m = wkMinAt(over, ev.clientY - drag.dy + 4);
+      drag.over = atMin(over.dataset.d, m);
+      over.style.setProperty('--dy', ((m / 60 - (S.wkFrom || 0)) * WK_H).toFixed(1) + 'px');
+      over.dataset.dt = fmtTime(drag.over.slice(11, 16));
+    }
+    if (sc) {
+      const r = sc.getBoundingClientRect();
+      if (ev.clientY < r.top + 50) sc.scrollTop -= 12; else if (ev.clientY > r.bottom - 50) sc.scrollTop += 12;
+      if (ev.clientX < r.left + 60) sc.scrollLeft -= 12; else if (ev.clientX > r.right - 30) sc.scrollLeft += 12;
+    } else if (ev.clientY < 90) window.scrollBy(0, -14); else if (ev.clientY > innerHeight - 90) window.scrollBy(0, 14);
   };
   const up = async () => {
     const d = drag;
@@ -2700,6 +2805,7 @@ document.addEventListener('pointerdown', (e) => {
     const ghost = rowEl.cloneNode(true);
     ghost.className += ' drag-ghost';
     ghost.style.width = r.width + 'px';
+    if (rowEl.classList.contains('wb')) { ghost.style.top = ghost.style.left = '0'; ghost.style.height = r.height + 'px'; }
     document.body.appendChild(ghost);
     drag = { payload: rowEl.dataset.drag, ghost, dx: x - r.left, dy: y - r.top, over: null, src: rowEl };
     ghost.style.transform = `translate(${r.left}px, ${r.top}px)`;
@@ -2712,7 +2818,7 @@ document.addEventListener('pointerdown', (e) => {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', up);
     document.removeEventListener('pointercancel', up);
-    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop').forEach((w) => w.classList.remove('drop')); }
+    if (drag) { drag.ghost.remove(); drag.src.classList.remove('drag-src'); document.body.classList.remove('dragging'); document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop, .wk-col.drop, .wk-dh.drop').forEach((w) => w.classList.remove('drop')); }
     drag = null;
   }
   document.addEventListener('pointermove', move);
@@ -2778,7 +2884,9 @@ document.addEventListener('click', async (e) => {
     else if (act === 'fillGap') { openGap(el.dataset.a, el.dataset.b); }
     else if (act === 'gapNew') { sheet.close(); openSheet('event', null, { date: el.dataset.a, minutes: Number(el.dataset.len) }); }
     else if (act === 'gapTask' && it) { sheet.close(); await scheduleAt(it, el.dataset.a); render(); }
-    else if (act === 'placeTimes') { refreshPlaceTimes(); }
+    else if (act === 'placeTimes') { refreshPlaceTimes(true); }
+    else if (act === 'wkToday') { S.day = today(); render(); }
+    else if (act === 'wkAdd') { if (e.target !== el) return; const m = wkMinAt(el, e.clientY - 20); const a = atMin(el.dataset.d, Math.floor(m / 30) * 30); openGap(a, addMinutes(a, 60)); }
     else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
     else if (act === 'calAdd') { openPicker({ date: el.dataset.d }); }
     else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'home' && S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
@@ -3113,7 +3221,7 @@ async function refresh() {
   if (tz && S.settings.tz !== tz) saveSetting('tz', tz).catch(() => {});
   if (document.activeElement?.id !== 'qin') render();
   await fetchCals();
-  if (S.tab === 'home' || S.tab === 'calendar') render();
+  if (S.tab === 'home' || S.tab === 'calendar' || S.tab === 'week') render();
 }
 document.addEventListener('focusin', (e) => { if (e.target.id === 'qin') { $('#dock').classList.add('open'); renderDockChips(); } });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'qin') setTimeout(() => { if (!$('#dock').contains(document.activeElement) && !$('#qin').value) $('#dock').classList.remove('open'); }, 150); });
