@@ -1348,7 +1348,7 @@ body[data-cal="1"] main { padding-top: 4px; }
 .ncal-t { font-size: 30px; }
 .ncal-nav .btn.on { background: var(--ink); color: var(--bg); }
 @media (min-width: 720px) {
-  body[data-tab="tasks"] main, body[data-tab="tasks"] .top, body[data-tab="more"] main, body[data-tab="more"] .top { max-width: 860px; }
+  body[data-tab="more"] main, body[data-tab="more"] .top { max-width: 860px; }
 }
 
 /* month: week buttons + special days */
@@ -1574,3 +1574,29 @@ body[data-cal="1"] main { padding-top: 4px; }
   .nc.wkb { padding: 2px 3px; font-size: 10px; }
   .nc.wkb .nc-tm, .nc.wkb .nc-dot { display: none; }
 }
+
+/* tasks: as wide as the calendar views, two columns */
+@media (min-width: 720px) {
+  body[data-tab="tasks"][data-area] main, body[data-tab="tasks"][data-area] .top { max-width: 1320px; }
+  .tasksv .tasks-p { column-count: 2; column-gap: 32px; }
+  .tasksv .tasks-p > .tg { break-inside: avoid; display: inline-block; width: 100%; }
+  .tasksv .tasks-p > .catchup { column-span: all; }
+  .tasksv .nx-s .nx-l { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+}
+
+/* seamless: no weekend or today tint anywhere; only special days color a day */
+.ncd.wkend, .wkm-dh.wkend, .wkt-c.wkend, .wkm-c.wkend, .wk-col.wkend { background-color: transparent; }
+.wkt-c.today, .wkm-dh.today { background-color: transparent; }
+
+/* week: the time grid scrolls by itself under the day headers */
+.wkt-s { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.wkt-s::-webkit-scrollbar { display: none; }
+.wkm { padding-bottom: 0; }
+.wkm-head .wkm-dh .ncd-l { max-height: 96px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+
+/* month: every item in the cell, scroll inside it instead of "+n more" */
+.ncal .ncd { height: 128px; display: flex; flex-direction: column; }
+.ncal .ncd .ncd-l { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.ncal .ncd .ncd-l::-webkit-scrollbar { display: none; }
+.wkm .ncd { height: auto; display: block; }
+@media (max-width: 719px) { .ncal .ncd { height: 84px; } }

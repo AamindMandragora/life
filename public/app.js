@@ -928,7 +928,7 @@ function viewTasks() {
     return g.length ? section(h, `<div class="list">${g.map((r) => r.html).join('')}</div>`) : '';
   }).join('');
   const cats = `<div class="cats">${[['all', 'All'], ...areaList().filter((a) => !['goals'].includes(a.key) && !a.query).map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${k}">${k !== 'all' ? `<i style="background:${colorOf(k)}"></i>` : ''}${esc(l)}</button>`).join('')}</div>`;
-  return cats + (out || empty('Nothing to do.'));
+  return cats + (out ? `<div class="tk-cols">${out}</div>` : empty('Nothing to do.'));
 }
 const areaHref = (k) => (BUILTIN.has(k) ? k : 't/' + k.split('/').map(encodeURIComponent).join('/'));
 
@@ -1077,7 +1077,7 @@ function nuPrereq(it, key) {
 function nextUpList() {
   const t = today(), now = localIso(new Date()), to = addDays(t, NU_DAYS);
   const partner = String(S.settings.partner || '').trim().toLowerCase();
-  const isDate = (title) => /\bdate\b/i.test(title) || (partner && title.toLowerCase().includes(partner));
+  const isDate = (title) => /\bdate\b/i.test(title); // a date, not every plan that mentions her
   const C = [];
   const add = (c) => C.push(c);
   const occs = occurrences(S.items, t, to, S.forms).filter((o) => !o.done && o.end >= now);
@@ -1091,6 +1091,8 @@ function nextUpList() {
     let w = a === 'school' ? importance(it.title, it.minutes) : a === 'jobs' ? (fk(it) === 'application' ? 3 : /^(DM|follow up)\b/i.test(it.title) ? 0.5 : importance(it.title)) : 1.5;
     if (a === 'jobs' && /\b(OA|HackerRank|interview|assessment)\b/i.test(it.title)) w = 3;
     if (repeatsAfter(it)) w = 0.5; // routine chores ("Apply to jobs" every 2 days) never outrank a real deadline
+    // Only the big things worth a heads-up: no readings, DMs, follow-ups or routine chores; social is dates and special days only.
+    if (a === 'social' || ((a === 'school' || a === 'jobs') && w < 2)) continue;
     const when = ses && (!it.date || ses.date < it.date) ? ses.date : it.date || null;
     add({ area: a, it, when, w, verb: when && when === it.date ? (fk(it) === 'pantry' ? 'use by' : 'due') : when ? '' : '', sub: !when ? (it.status === 'doing' ? 'waiting on review' : '') : ses && when === ses.date && it.date ? `due ${fmtDate(it.date)}` : '' });
   }
@@ -1115,6 +1117,7 @@ function nextUpList() {
   for (let i = 0; i <= NU_DAYS; i++) {
     const d = addDays(t, i);
     for (const x of specialOn(d)) {
+      if (x.kind === 'holiday' && !/valentine/i.test(x.title)) continue;
       const w = x.kind === 'anniversary' ? 2 : x.kind === 'birthday' ? (partner && x.title.toLowerCase().includes(partner) ? 2 : 1.5) : 1;
       add({ area: 'social', sp: x, d, when: x.time ? `${d}T${x.time}` : d, w, title: x.title + (x.label ? ` · ${x.label}` : ''), icon: spIcon(x) });
     }
@@ -1143,7 +1146,7 @@ function nextUpStrip(where) {
   const list = nextUpList();
   if (!list.length) return '';
   if (S.nuClosed == null) { try { S.nuClosed = localStorage.getItem('life.nuClosed') === '1'; } catch { S.nuClosed = false; } }
-  const closed = where === 'month' && S.nuClosed;
+  const closed = false; // always shown
   const line = (c) => {
     const main = c.title || c.it?.title || '';
     let attrs, title = main, when = nuWhen(c), sub = c.when && c.sub ? c.sub : '', pre = '';
@@ -1154,7 +1157,7 @@ function nextUpStrip(where) {
     const late = c.days != null && c.days < 0 && !c.pre && !c.buy;
     return `<button type="button" class="nx ${late ? 'late' : ''}" style="--c:${colorOf(c.area)}" ${attrs}><span class="nx-a"><i class="nc-dot"></i>${esc(areaLabel(c.area))}</span><span class="nx-t">${c.icon && !c.pre ? `${c.icon} ` : ''}${esc(title)}</span><span class="nx-w">${esc(when)}</span>${pre || sub ? `<span class="nx-p">${esc(pre || sub)}</span>` : ''}</button>`;
   };
-  return `<section class="nx-s ${where} ${closed ? 'closed' : ''}">${where === 'month' ? `<button type="button" class="nx-tog" data-act="nuToggle" aria-expanded="${!closed}">Next up <span>${closed ? '›' : '⌄'}</span></button>` : '<h3 class="nx-h">Next up</h3>'}${closed ? '' : `<div class="nx-l">${list.map(line).join('')}</div>`}</section>`;
+  return `<section class="nx-s ${where} ${closed ? 'closed' : ''}"><h3 class="nx-h">Next up</h3>${closed ? '' : `<div class="nx-l">${list.map(line).join('')}</div>`}</section>`;
 }
 
 // Notion-style month: every item listed in its day, colored by area. Drag a chip to another day.
@@ -1179,7 +1182,7 @@ function viewCalendar() {
       ...timed.filter((e) => !e.gym || true).sort((a, b) => a.start.localeCompare(b.start)).map((e) => ({ title: e.title, area: e.area, color: e.type === 'ext' ? e.color : null, time: e.start.slice(11, 16), done: e.done, attrs: entryAttrs(e), drag: e.it && !e.it.rrule ? `item:${e.it.id}` : e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : null })),
       ...anytime.filter((x) => x.it.type === 'task' || x.it.date).map((x) => ({ title: x.it.title, area: x.area, task: x.it.type === 'task', done: x.o?.recurring ? x.o.done : done(x.it), attrs: `data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"`, drag: !x.it.rrule ? `item:${x.it.id}` : null })),
     ];
-    const max = 4;
+    const max = 99; // the cell scrolls
     const cls = [d.slice(0, 7) !== S.calMonth && 'other', d === t && 'today', ['SA', 'SU'].includes(dowOf(d)) && 'wkend'].filter(Boolean).join(' ');
     const sp = specialOn(d);
     const wkb = dowOf(d) === 'MO' ? `<button class="ncw" data-act="goWeek" data-d="${d}" aria-label="Week of ${esc(fmtDate(d))}"><span>W${isoWeek(d)}</span></button>` : '';
@@ -1260,28 +1263,19 @@ function viewWeek() {
   const f = (d, m) => d.toLocaleDateString(undefined, m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
   return `<div class="ncal wkv wkm">
     <div class="ncal-h"><h2 class="ncal-t">${esc(f(a, true))} – ${esc(f(b, a.getMonth() !== b.getMonth()))} <span>${b.getFullYear()}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="wkShift" data-n="-7" aria-label="Previous week">‹</button><button class="btn sm ghost" data-act="wkToday">Today</button><button class="btn sm ghost" data-act="wkShift" data-n="7" aria-label="Next week">›</button></div></div>
-    <div class="ncal-g wkm-g">${head}${gutter}${cols}</div>
+    <div class="ncal-g wkm-g wkm-head">${head}</div>
+    <div class="wkt-s" data-ws="${ws}" data-start="${Math.min(8, ...all.map((x) => Math.floor(x.a / 60)))}"><div class="ncal-g wkm-g">${gutter}${cols}</div></div>
   </div>`;
 }
 // Keep the week's scroll position across re-renders; on a new week, scroll to now (or 8am) and to the selected day.
 function wkScroll(prev) {
-  const sc = $('.wk-s');
-  if (!sc) {
-    // Page-scrolled week: on a new week, bring the current time (or 8am) into view.
-    const ws = $('.wkm-g .wk-col')?.dataset.d;
-    if (!ws || (prev && prev.ws === ws)) return;
-    const n = $('.wkt-c .wk-now'), col = $('.wkt-c');
-    const top = n ? n.getBoundingClientRect().top : col ? col.getBoundingClientRect().top + (8 - (S.wkFrom || 0)) * WK_H : null;
-    if (top != null) window.scrollTo({ top: Math.max(0, top + scrollY - 220) });
-    return;
-  }
-  if (prev && prev.ws === sc.dataset.ws) { sc.scrollTop = prev.top; sc.scrollLeft = prev.left; return; }
-  const t = today(), ws = sc.dataset.ws;
-  const hr = ws === weekStart(t) ? Math.max(0, new Date().getHours() - 1) : 8;
-  sc.scrollTop = Math.max(0, (hr - (S.wkFrom || 0)) * WK_H);
-  const col = sc.querySelector(`.wk-col[data-d="${S.day >= ws && S.day <= addDays(ws, 6) ? S.day : t}"]`);
-  const g = sc.querySelector('.wk-g');
-  if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = col.offsetLeft - (g?.offsetWidth || 0);
+  const sc = $('.wkt-s') || $('.wk-s');
+  if (!sc) return;
+  // The time grid scrolls on its own, under the day headers, and fills the rest of the screen.
+  if (sc.classList.contains('wkt-s')) sc.style.maxHeight = Math.max(240, innerHeight - sc.getBoundingClientRect().top - 104) + 'px';
+  if (prev && prev.ws === sc.dataset.ws) { sc.scrollTop = prev.top; sc.scrollLeft = prev.left || 0; return; }
+  const start = Number(sc.dataset.start ?? 8);
+  sc.scrollTop = Math.max(0, (start - (S.wkFrom || 0)) * WK_H - 6);
 }
 // Minute of the day under a point in a week column, snapped to 15.
 function wkMinAt(col, clientY) {
@@ -2871,7 +2865,7 @@ function homeTiles() {
 
 const VIEWS = { home: viewHome, gym: viewGym, food: viewFood, jobs: viewJobs, school: viewSchool, projects: viewProjects, social: viewSocial, goals: viewGoals, places: viewPlaces, calendar: viewCalendar, week: viewWeek, tasks: viewTasksPage, more: viewMore };
 function render() {
-  const wkPrev = (() => { const sc = $('.wk-s'); if (sc) return { ws: sc.dataset.ws, top: sc.scrollTop, left: sc.scrollLeft }; const c = $('.wkm-g .wk-col'); return c ? { ws: c.dataset.d } : null; })();
+  const wkPrev = (() => { const sc = $('.wkt-s') || $('.wk-s'); return sc ? { ws: sc.dataset.ws, top: sc.scrollTop, left: sc.scrollLeft } : null; })();
   const parts = location.hash.split('?')[0].split('/').slice(1).map(decodeURIComponent);
   let [tab = '', sub] = parts;
   if (tab === 't') { S.tagPath = parts.slice(1).join('/'); sub = null; }
@@ -2967,7 +2961,7 @@ document.addEventListener('pointerdown', (e) => {
     document.querySelectorAll('.wd.drop, .ncd.drop, .free-b.drop, .wk-col.drop, .wk-dh.drop').forEach((w) => w !== over && w.classList.remove('drop'));
     if (over) over.classList.add('drop');
     drag.over = over ? over.dataset.d || over.dataset.a : null;
-    const sc = drag.src.closest('.wk-s');
+    const sc = drag.src.closest('.wk-s, .wkt-s');
     if (over?.dataset.m != null && over.classList.contains('wkm-c')) drag.over = atMin(over.dataset.d, Number(over.dataset.m));
     if (over?.classList.contains('wk-col')) {
       const m = wkMinAt(over, ev.clientY - drag.dy + 4);
