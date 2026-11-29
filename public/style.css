@@ -1546,3 +1546,7 @@ body[data-cal="1"] main { padding-top: 4px; }
   .wkm-c { padding: 2px; }
 }
 .wkm { padding-bottom: 110px; }
+/* week: no grid lines */
+.wkm .ncal-g.wkm-g { border: 0; }
+.wkm .ncd, .wkm .ncw.wkm-h { border: 0; }
+.wkm-dh { padding-bottom: 10px; }
