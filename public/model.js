@@ -418,3 +418,37 @@ export function reminderLabel(e, ctx = {}) {
   }
 }
 export const EVERY_DAYS = { day: 1, '3 days': 3, week: 7, '2 weeks': 14, month: 30 };
+
+// ---------- next up: the one thing per area that most needs attention ----------
+// How much a deadline matters, from its title (and size). 1 = normal.
+// Exams > projects/MPs/demos/OAs/interviews > homework > readings/videos; long tasks (4h+) get +1.
+export function importance(title = '', minutes = 0) {
+  const t = String(title);
+  let w = 1.5;
+  if (/\b(final|exam|midterm|quiz|test)\b/i.test(t)) w = 4;
+  else if (/\b(MP|project|demo|OA|HackerRank|interview|assessment)\b/i.test(t)) w = 3;
+  else if (/\b(HW|homework|assignment|pset|problem set|GPS|lab)\b/i.test(t)) w = 2;
+  else if (/\b(read|reading|video|videos|prelecture|lecture|watch)\b/i.test(t)) w = 1;
+  if (Number(minutes) >= 240) w += 1;
+  return w;
+}
+// cands: [{area, when: 'YYYY-MM-DD' | 'YYYY-MM-DDTHH:MM' | null, w, ...}]. Returns {area: best}.
+// Score = days until `when`, minus 2 days per importance point above 1: a final 6 days out (w 4)
+// ties with a reading due today. Overdue beats everything (most important first), undated comes
+// last, and anything past `horizon` days is ignored. Ties go to the higher weight, then the earlier one.
+export function rankNext(cands, nowLocal, horizon = 60) {
+  const best = {};
+  for (const c of cands) {
+    let days = null, score;
+    if (c.when) {
+      const at = c.when.length > 10 ? c.when.slice(0, 16) : c.when + 'T23:59';
+      days = minutesBetween(nowLocal, at) / 1440;
+      if (days > horizon) continue;
+      score = days < 0 ? -1000 - (c.w || 1) : days - 2 * ((c.w || 1) - 1);
+    } else score = 1e6 - (c.w || 1);
+    const x = { ...c, days, score };
+    const b = best[c.area];
+    if (!b || x.score < b.score || (x.score === b.score && ((x.w || 1) > (b.w || 1) || ((x.w || 1) === (b.w || 1) && (x.days ?? 1e9) < (b.days ?? 1e9))))) best[c.area] = x;
+  }
+  return best;
+}

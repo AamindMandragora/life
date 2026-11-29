@@ -1,5 +1,5 @@
 import ICAL from '/vendor/ical.min.js';
-import { FORMS, DEFAULT_TAGS, LINK_TYPES, LINK_PICK, EVERY_DAYS, splitRef, occStart, prepDue, coveredBy, formKey, isDone, linkIndex, occurrences, expandRule, matchQuery, repeatsAfter, nextAfterDone, describeRule, parseRule, ruleString, calorieTargets, foodTotals, hasTag, tagTop, tagLeaf, normTag, isTimed } from '/model.js';
+import { FORMS, DEFAULT_TAGS, LINK_TYPES, LINK_PICK, EVERY_DAYS, splitRef, occStart, prepDue, coveredBy, formKey, isDone, linkIndex, occurrences, expandRule, matchQuery, repeatsAfter, rankNext, importance, nextAfterDone, describeRule, parseRule, ruleString, calorieTargets, foodTotals, hasTag, tagTop, tagLeaf, normTag, isTimed } from '/model.js';
 import { parseQuick } from '/quick.js';
 import { Life } from '/sdk.js';
 import { FOLLOWUP, SHELF, DEFAULT_GYM, DEFAULT_TARGETS, PLAYBOOK, REMIND, PREP_LEAD } from '/data.js';
@@ -1049,6 +1049,114 @@ function isoWeek(ymd) {
   return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7);
 }
 
+// ---------- next up: one line per area with the thing that most needs attention ----------
+const NU_AREAS = ['school', 'jobs', 'social', 'food', 'gym', 'projects'];
+const NU_DAYS = 60;
+// Outside-calendar events for the next-up window, kept apart from S.events (whose indexes the month chips use).
+function nuExt(from, to) {
+  const ck = from + ':' + S.ics.length;
+  if (S.nuExtK === ck) return S.nuExtV;
+  const a = ICAL.Time.fromJSDate(new Date(from + 'T00:00:00'), true), b = ICAL.Time.fromJSDate(new Date(to + 'T23:59:59'), true);
+  const out = [];
+  for (const { c, comp } of S.ics) { try { out.push(...expand(comp, a, b).filter((e) => !hiddenEv(e.title, e.start)).map((e) => ({ ...e, cal: c.name }))); } catch {} }
+  S.nuExtK = ck; S.nuExtV = out;
+  return out;
+}
+// The earliest open thing that has to happen first: prep tasks linked "before" it (this occurrence
+// or the whole series), the task a work session is for and that task's prep, and open subtasks.
+function nuPrereq(it, key) {
+  if (!it) return null;
+  const xs = [...prepTasks(it.id, key), ...(key ? prepTasks(it.id) : [])];
+  const par = fk(it) === 'session' ? parentOf(it, 'session-of') : null;
+  if (par) xs.push(...prepTasks(par.id));
+  if (it.type === 'task') xs.push(...childrenOf(it.id).filter((x) => x.type === 'task'));
+  const open = xs.filter((x) => x && x.id !== it.id && !done(x));
+  open.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  return open[0] || null;
+}
+function nextUpList() {
+  const t = today(), now = localIso(new Date()), to = addDays(t, NU_DAYS);
+  const partner = String(S.settings.partner || '').trim().toLowerCase();
+  const isDate = (title) => /\bdate\b/i.test(title) || (partner && title.toLowerCase().includes(partner));
+  const C = [];
+  const add = (c) => C.push(c);
+  const occs = occurrences(S.items, t, to, S.forms).filter((o) => !o.done && o.end >= now);
+  // Tasks with a due date (and the first upcoming work session, when that comes sooner).
+  for (const it of S.items) {
+    if (it.type !== 'task' || it.rrule || done(it) || fk(it) === 'shop') continue;
+    const a = areaOf(it);
+    if (!NU_AREAS.includes(a)) continue;
+    const ses = sessionsOf(it.id).find((x) => !done(x) && x.date && x.date >= now.slice(0, 10));
+    if (!it.date && !ses && !(a === 'projects' && /\bPR\b/.test(it.title))) continue;
+    let w = a === 'school' ? importance(it.title, it.minutes) : a === 'jobs' ? (fk(it) === 'application' ? 3 : /^(DM|follow up)\b/i.test(it.title) ? 0.5 : importance(it.title)) : 1.5;
+    if (a === 'jobs' && /\b(OA|HackerRank|interview|assessment)\b/i.test(it.title)) w = 3;
+    if (repeatsAfter(it)) w = 0.5; // routine chores ("Apply to jobs" every 2 days) never outrank a real deadline
+    const when = ses && (!it.date || ses.date < it.date) ? ses.date : it.date || null;
+    add({ area: a, it, when, w, verb: when && when === it.date ? (fk(it) === 'pantry' ? 'use by' : 'due') : when ? '' : '', sub: !when ? (it.status === 'doing' ? 'waiting on review' : '') : ses && when === ses.date && it.date ? `due ${fmtDate(it.date)}` : '' });
+  }
+  // Events: exams, interviews and chats, dates, gym sessions, cook and shop sessions.
+  for (const o of occs) {
+    const it = o.e, a = areaOf(it), f = fk(it), title = occTitle(o);
+    if (f === 'class') continue;
+    if (isDate(title) && !/\bupdate/i.test(title)) { add({ area: 'social', it, key: o.recurring ? o.key : null, when: o.start, w: 3, title }); continue; }
+    if (a === 'school' && f !== 'session' && importance(title) >= 3) add({ area: 'school', it, key: o.recurring ? o.key : null, when: o.start, w: importance(title), title });
+    else if (a === 'jobs' && (f === 'interview' || f === 'chat')) add({ area: 'jobs', it, key: o.recurring ? o.key : null, when: o.start, w: f === 'interview' ? 3 : 2, title });
+    else if (f === 'gym' && !/\bwalk\b/i.test(title)) add({ area: 'gym', it, key: o.recurring ? o.key : null, when: o.start, w: 1, title, sub: it.data?.location || '' });
+    else if (a === 'food' && !o.recurring && !/\b(eat|breakfast|lunch|dinner|snack)\b/i.test(title)) add({ area: 'food', it, when: o.start, w: 2, title, cook: /\b(cook|bake|meal prep|make)\b/i.test(title) });
+    else if (a === 'projects' && f !== 'session') add({ area: 'projects', it, key: o.recurring ? o.key : null, when: o.start, w: 1.5, title });
+  }
+  // Outside calendars: dates and exams.
+  for (const e of nuExt(t, to)) {
+    if (e.start < now.slice(0, 10)) continue;
+    if (isDate(e.title)) add({ area: 'social', ext: e, when: e.allDay ? e.start.slice(0, 10) : e.start, w: 3, title: e.title });
+    else if (/\b(final|exam|midterm)\b/i.test(e.title)) add({ area: 'school', ext: e, when: e.allDay ? e.start.slice(0, 10) : e.start, w: 4, title: e.title });
+  }
+  // Special days: anniversaries, birthdays, holidays.
+  for (let i = 0; i <= NU_DAYS; i++) {
+    const d = addDays(t, i);
+    for (const x of specialOn(d)) {
+      const w = x.kind === 'anniversary' ? 2 : x.kind === 'birthday' ? (partner && x.title.toLowerCase().includes(partner) ? 2 : 1.5) : 1;
+      add({ area: 'social', sp: x, d, when: x.time ? `${d}T${x.time}` : d, w, title: x.title + (x.label ? ` · ${x.label}` : ''), icon: spIcon(x) });
+    }
+  }
+  // Food on hand that runs out soonest.
+  for (const it of of('pantry')) if (!done(it) && it.date) add({ area: 'food', it, when: it.date, w: 1.5, verb: 'use by' });
+  // Projects with a milestone date or a written next step.
+  for (const it of of('project')) if (!done(it) && (it.date || it.data?.next)) add({ area: 'projects', it, when: it.date || null, w: 1.5, sub: it.date ? (it.data?.next || '') : it.data.next });
+  const best = rankNext(C, now, NU_DAYS);
+  const shopSoon = of('shop').filter((x) => !done(x) && x.data?.priority === 'soon');
+  return NU_AREAS.filter((a) => best[a]).map((a) => {
+    const c = best[a];
+    const pre = c.it && nuPrereq(c.it, c.key);
+    if (pre) return { ...c, pre };
+    if (c.cook && shopSoon.length) return { ...c, buy: shopSoon.length };
+    return c;
+  });
+}
+function nuWhen(c) {
+  if (!c.when) return c.sub || '';
+  if (c.days < 0) { const n = Math.max(1, Math.round(-c.days)); return `${c.verb ? c.verb + ' ' : ''}${fmtDate(c.when)} · ${n} day${n > 1 ? 's' : ''} late`; }
+  const n = Math.round(c.days);
+  return `${c.verb ? c.verb + ' ' : ''}${fmtDate(c.when)}${n >= 2 ? ` · ${n} days` : ''}`;
+}
+function nextUpStrip(where) {
+  const list = nextUpList();
+  if (!list.length) return '';
+  if (S.nuClosed == null) { try { S.nuClosed = localStorage.getItem('life.nuClosed') === '1'; } catch { S.nuClosed = false; } }
+  const closed = where === 'month' && S.nuClosed;
+  const line = (c) => {
+    const main = c.title || c.it?.title || '';
+    let attrs, title = main, when = nuWhen(c), sub = c.when && c.sub ? c.sub : '', pre = '';
+    if (c.pre) { title = c.pre.title; when = c.pre.date ? fmtDate(c.pre.date) : 'first'; pre = `for ${main}`; attrs = `data-id="${c.pre.id}" data-act="edit"`; }
+    else if (c.buy) { title = `Buy ${c.buy} item${c.buy > 1 ? 's' : ''}`; when = 'first'; pre = `for ${main}`; attrs = `data-act="go" data-href="#/food"`; }
+    else if (c.it) attrs = `data-id="${c.it.id}"${c.key ? ` data-occ="${c.key}"` : ''} data-act="edit"`;
+    else attrs = `data-act="pickDay" data-d="${(c.d || c.when || today()).slice(0, 10)}" data-home="1"`;
+    const late = c.days != null && c.days < 0 && !c.pre && !c.buy;
+    return `<button type="button" class="nx ${late ? 'late' : ''}" style="--c:${colorOf(c.area)}" ${attrs}><span class="nx-a"><i class="nc-dot"></i>${esc(areaLabel(c.area))}</span><span class="nx-t">${c.icon && !c.pre ? `${c.icon} ` : ''}${esc(title)}</span><span class="nx-w">${esc(when)}</span>${pre || sub ? `<span class="nx-p">${esc(pre || sub)}</span>` : ''}</button>`;
+  };
+  return `<section class="nx-s ${where} ${closed ? 'closed' : ''}">${where === 'month' ? `<button type="button" class="nx-tog" data-act="nuToggle" aria-expanded="${!closed}">Next up <span>${closed ? '›' : '⌄'}</span></button>` : '<h3 class="nx-h">Next up</h3>'}${closed ? '' : `<div class="nx-l">${list.map(line).join('')}</div>`}</section>`;
+}
+
 // Notion-style month: every item listed in its day, colored by area. Drag a chip to another day.
 function viewCalendar() {
   const t = today();
@@ -1080,6 +1188,7 @@ function viewCalendar() {
   }).join('');
   return `<div class="ncal">
     <div class="ncal-h"><h2 class="ncal-t">${esc(label)} <span>${y}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="calnav" data-n="-1" aria-label="Previous month">‹</button><button class="btn sm ghost" data-act="calToday">Today</button><button class="btn sm ghost" data-act="calnav" data-n="1" aria-label="Next month">›</button></div></div>
+    ${nextUpStrip('month')}
     <div class="ncal-w"><span class="ncw-h"></span>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div>
     <div class="ncal-g">${cells}</div>
   </div>`;
@@ -2729,7 +2838,7 @@ function viewTasksPage() {
   const cat = S.cat && S.cat !== 'all' ? S.cat : 'all';
   const areas = areaList().filter((a) => !a.query && a.key !== 'goals');
   const chips = `<div class="achips">${[['all', 'All'], ...areas.map((a) => [a.key, a.label])].map(([k, l]) => `<button class="${cat === k ? 'on' : ''}" data-act="setCat" data-c="${esc(k)}" ${k !== 'all' ? `style="--c:${colorOf(k)}"` : ''}>${k !== 'all' ? '<i></i>' : ''}${esc(l)}</button>`).join('')}${cat !== 'all' ? `<a class="achip-open" href="#/${areaHref(cat)}">Open ${esc(areaLabel(cat))} ›</a>` : ''}</div>`;
-  return `<div class="tasksv"><div class="ncal-h"><h2 class="ncal-t">Tasks</h2></div>${S.triage ? '' : chips}${tasksPanel(true)}</div>`;
+  return `<div class="tasksv"><div class="ncal-h"><h2 class="ncal-t">Tasks</h2></div>${S.triage ? '' : nextUpStrip('tasks') + chips}${tasksPanel(true)}</div>`;
 }
 // More: everything that used to sit on the home screen (areas, places, settings).
 function viewMore() {
@@ -2960,6 +3069,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'placeTimes') { refreshPlaceTimes(true); }
     else if (act === 'wkToday') { S.day = today(); render(); }
     else if (act === 'wkAdd') { if (e.target !== el) return; const m = wkMinAt(el, e.clientY - 20); const a = atMin(el.dataset.d, Math.floor(m / 30) * 30); openGap(a, addMinutes(a, 60)); }
+    else if (act === 'nuToggle') { S.nuClosed = !S.nuClosed; try { localStorage.setItem('life.nuClosed', S.nuClosed ? '1' : '0'); } catch {} render(); }
     else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
     else if (act === 'calAdd') { openPicker({ date: el.dataset.d }); }
     else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
