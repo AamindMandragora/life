@@ -1124,7 +1124,7 @@ function viewWeek() {
     const drag = e.type === 'ext' ? '' : ` data-drag="${e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : `item:${e.it.id}`}"`;
     const when = `${fmtTime(e.start.slice(11, 16))}–${fmtTime(e.end.slice(11, 16))}`;
     const live = e.start.slice(0, 10) === t && e.start <= now && now < e.end;
-    return `<div class="wb ${e.done ? 'done' : ''} ${h < 34 ? 'short' : ''} ${h >= 52 ? 'tall' : ''} ${live ? 'live' : ''}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${x.c} * 100% / ${x.n});width:calc(100% / ${x.n} - 3px);--c:${color}" ${entryAttrs(e)}${drag} title="${esc(e.title)} · ${esc(when)}"><b>${esc(e.title)}</b><span>${esc(fmtTime(e.start.slice(11, 16)))}${e.loc && h >= 46 ? ' · ' + esc(shortPlace(e.loc)) : ''}</span></div>`;
+    return `<div class="wb ${e.done ? 'done' : ''} ${h < 34 ? 'short' : ''} ${h >= 52 ? 'tall' : ''} ${live ? 'live' : ''}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${x.c} * 100% / ${x.n});width:calc(100% / ${x.n} - 3px);--c:${color}" ${entryAttrs(e)}${drag} title="${esc(e.title)} · ${esc(when)}"><b><i class="nc-dot"></i><em class="nc-tm">${esc(fmtTime(e.start.slice(11, 16)))}</em> ${esc(e.title)}</b>${e.loc && h >= 46 ? `<span>${esc(shortPlace(e.loc))}</span>` : ''}</div>`;
   };
   const chip = (x) => {
     if (x.ext) return `<button class="wk-c" style="--c:${esc(x.ext.color || 'var(--cal)')}" data-ev="${S.events.indexOf(x.ext)}" data-act="extEvent">${esc(x.ext.title)}</button>`;
@@ -1135,7 +1135,7 @@ function viewWeek() {
     const xs = [...p.allday.map((ext) => ({ ext })), ...p.anytime.filter((x) => (x.it.type === 'task' || x.it.date) && !(x.o?.recurring ? x.o.done : done(x.it)))];
     const dd = new Date(p.d + 'T12:00:00');
     const sp = specialOn(p.d);
-    return `<div class="wk-dh ${p.d === t ? 'today' : ''} ${p.d < t ? 'past' : ''}" data-d="${p.d}"${spAttr(p.d)}><button class="wk-dn" data-act="pickDay" data-d="${p.d}" data-home="1"><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small><b>${dd.getDate()}</b></button>
+    return `<div class="wk-dh ${p.d === t ? 'today' : ''} ${p.d < t ? 'past' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}"${spAttr(p.d)}><div class="wk-hr"><button class="wk-dn ncd-n" data-act="pickDay" data-d="${p.d}" data-home="1">${dd.getDate()}</button><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small></div>
       ${sp.length ? `<span class="sp-l" title="${esc(sp.map((x) => x.title + (x.label ? ' · ' + x.label : '')).join(', '))}">${spIcon(sp[0])}<span>${esc(spShort(sp[0]))}</span></span>` : ''}
       <div class="wk-ad">${xs.slice(0, 1).map(chip).join('')}${xs.length > 1 ? `<button class="wk-c more" data-act="pickDay" data-d="${p.d}" data-home="1">+${xs.length - 1}</button>` : ''}</div></div>`;
   }).join('');
