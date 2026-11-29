@@ -1219,45 +1219,45 @@ function viewWeek() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
   ensureEvents(addDays(ws, -1), addDays(ws, 8));
   const per = days.map((d) => ({ d, ...dayEntries(d) }));
-  const lanes = per.map((p) => wkLanes(p.timed, p.d));
-  const all = lanes.flat();
-  const from = Math.max(0, Math.min(7, ...all.map((x) => Math.floor(x.a / 60))));
-  const to = Math.min(24, Math.max(22, ...all.map((x) => Math.ceil(x.b / 60))));
-  S.wkFrom = from;
-  const H = (to - from) * WK_H;
-  const y = (m) => ((m - from * 60) / 60) * WK_H;
-  const block = (x) => {
-    const e = x.e;
-    const color = e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area);
-    const top = y(x.a), h = Math.max(16, y(x.b) - top - 2);
-    const drag = e.type === 'ext' ? '' : ` data-drag="${e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : `item:${e.it.id}`}"`;
-    const when = `${fmtTime(e.start.slice(11, 16))}–${fmtTime(e.end.slice(11, 16))}`;
-    const live = e.start.slice(0, 10) === t && e.start <= now && now < e.end;
-    return `<div class="wb ${e.done ? 'done' : ''} ${h < 34 ? 'short' : ''} ${h >= 52 ? 'tall' : ''} ${live ? 'live' : ''}" style="top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${x.c} * 100% / ${x.n});width:calc(100% / ${x.n} - 3px);--c:${color}" ${entryAttrs(e)}${drag} title="${esc(e.title)} · ${esc(when)}"><b><i class="nc-dot"></i><em class="nc-tm">${esc(fmtTime(e.start.slice(11, 16)))}</em> ${esc(e.title)}</b>${e.loc && h >= 46 ? `<span>${esc(shortPlace(e.loc))}</span>` : ''}</div>`;
-  };
+  // Same chip as the month grid.
   const chip = (x) => {
-    if (x.ext) return `<button class="wk-c" style="--c:${esc(x.ext.color || 'var(--cal)')}" data-ev="${S.events.indexOf(x.ext)}" data-act="extEvent">${esc(x.ext.title)}</button>`;
-    const dn = x.o?.recurring ? x.o.done : done(x.it);
-    return `<button class="wk-c ${x.it.type === 'task' ? 'task' : ''} ${dn ? 'done' : ''}" style="--c:${colorOf(x.area)}" data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"${!x.it.rrule ? ` data-drag="item:${x.it.id}"` : ''}>${esc(x.it.title)}</button>`;
+    const col = x.color || colorOf(x.area);
+    const tm = x.time ? `<span class="nc-tm">${esc(fmtTime(x.time).replace(':00', ''))}</span>` : '';
+    return `<div class="nc ${x.done ? 'done' : ''} ${x.task ? 'task' : ''}" style="--c:${col}" ${x.attrs} ${x.drag ? `data-drag="${x.drag}"` : ''} title="${esc(x.title)}">${x.task ? '<i class="nc-ck"></i>' : '<i class="nc-dot"></i>'}${tm}<span class="nc-t">${esc(x.title)}</span></div>`;
   };
-  const heads = per.map((p) => {
-    const xs = [...p.allday.map((ext) => ({ ext })), ...p.anytime.filter((x) => (x.it.type === 'task' || x.it.date) && !(x.o?.recurring ? x.o.done : done(x.it)))];
-    const dd = new Date(p.d + 'T12:00:00');
-    const sp = specialOn(p.d);
-    return `<div class="wk-dh ${p.d === t ? 'today' : ''} ${p.d < t ? 'past' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}"${spAttr(p.d)}><div class="wk-hr"><button class="wk-dn ncd-n" data-act="pickDay" data-d="${p.d}" data-home="1">${dd.getDate()}</button><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small></div>
-      ${sp.length ? `<span class="sp-l" title="${esc(sp.map((x) => x.title + (x.label ? ' · ' + x.label : '')).join(', '))}">${spIcon(sp[0])}<span>${esc(spShort(sp[0]))}</span></span>` : ''}
-      <div class="wk-ad">${xs.slice(0, 1).map(chip).join('')}${xs.length > 1 ? `<button class="wk-c more" data-act="pickDay" data-d="${p.d}" data-home="1">+${xs.length - 1}</button>` : ''}</div></div>`;
-  }).join('');
-  const hours = Array.from({ length: to - from }, (_, i) => from + i);
-  const gutter = `<div class="wk-g" style="height:${H}px">${hours.slice(1).map((h) => `<span style="top:${y(h * 60)}px">${h % 12 || 12}${h < 12 ? 'am' : 'pm'}</span>`).join('')}</div>`;
-  const cols = per.map((p, i) => `<div class="wk-col ${p.d === t ? 'today' : ''} ${['SA', 'SU'].includes(dowOf(p.d)) ? 'wkend' : ''}" data-d="${p.d}" data-act="wkAdd"${spAttr(p.d, `height:${H}px`)}>${lanes[i].map(block).join('')}${p.d === t && minOf(now) >= from * 60 && minOf(now) < to * 60 ? `<i class="wk-now" style="top:${y(minOf(now)).toFixed(1)}px"></i>` : ''}</div>`).join('');
+  const timedChip = (e) => chip({ title: e.title, area: e.area, color: e.type === 'ext' ? e.color : null, time: e.start.slice(11, 16), done: e.done, attrs: entryAttrs(e), drag: e.it && !e.it.rrule ? `item:${e.it.id}` : e.o?.recurring ? `occ:${e.it.id}:${e.o.key}` : null });
+  const anyChips = (p) => [
+    ...p.allday.map((e) => chip({ title: e.title, area: 'events', color: e.color, attrs: `data-ev="${S.events.indexOf(e)}" data-act="extEvent"` })),
+    ...p.anytime.filter((x) => x.it.type === 'task' || x.it.date).map((x) => chip({ title: x.it.title, area: x.area, task: x.it.type === 'task', done: x.o?.recurring ? x.o.done : done(x.it), attrs: `data-id="${x.it.id}"${x.o?.recurring ? ` data-occ="${x.o.key}"` : ''} data-act="edit"`, drag: !x.it.rrule ? `item:${x.it.id}` : null })),
+  ];
+  // Rows are hours; runs of hours with nothing on any day fold into one row.
+  const byHour = per.map((p) => { const m = {}; for (const e of p.timed.filter((e) => e.start.slice(0, 10) === p.d).sort((a, b) => a.start.localeCompare(b.start))) (m[+e.start.slice(11, 13)] ||= []).push(e); return m; });
+  const busy = new Set(byHour.flatMap((m) => Object.keys(m).map(Number)));
+  const nowH = new Date().getHours();
+  const thisWeek = t >= ws && t <= days[6];
+  if (thisWeek) busy.add(nowH);
+  const from = Math.min(8, ...busy), to = Math.max(21, ...busy);
+  const rows = [];
+  for (let h = from; h <= to; h++) {
+    if (busy.has(h) || !rows.length || !rows.at(-1).empty) rows.push({ a: h, b: h, empty: !busy.has(h) });
+    else rows.at(-1).b = h;
+  }
+  const hl = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+  const wkend = (d) => ['SA', 'SU'].includes(dowOf(d));
+  const head = `<span class="ncw-h"></span>${per.map((p) => {
+    const dd = new Date(p.d + 'T12:00:00'), sp = specialOn(p.d);
+    return `<div class="ncd wkm-dh ${p.d === t ? 'today' : ''} ${wkend(p.d) ? 'wkend' : ''}" data-d="${p.d}"${spAttr(p.d)}><div class="ncd-h"><span class="wkm-dn"><button class="ncd-n" data-act="pickDay" data-d="${p.d}" data-home="1">${dd.getDate()}</button><small>${esc(dd.toLocaleDateString(undefined, { weekday: 'short' }))}</small></span>${sp.length ? `<span class="sp-l" title="${esc(sp.map((x) => x.title + (x.label ? ' · ' + x.label : '')).join(', '))}">${spIcon(sp[0])}<span>${esc(spShort(sp[0]))}</span></span>` : ''}<button class="ncd-add" data-act="calAdd" data-d="${p.d}" aria-label="Add on ${esc(fmtDate(p.d))}">+</button></div><div class="ncd-l">${anyChips(p).join('')}</div></div>`;
+  }).join('')}`;
+  const body = rows.map((r) => `<div class="ncw wkm-h ${r.empty ? 'empty' : ''} ${thisWeek && nowH >= r.a && nowH <= r.b ? 'now' : ''}"><span>${r.a === r.b ? hl(r.a) : `${hl(r.a)}–${hl(r.b + 1)}`}</span></div>${per.map((p, i) => {
+    const xs = r.empty ? [] : (byHour[i][r.a] || []);
+    const isNow = p.d === t && nowH >= r.a && nowH <= r.b;
+    return `<div class="ncd wkm-c ${r.empty ? 'empty' : ''} ${p.d === t ? 'today' : ''} ${isNow ? 'now' : ''} ${wkend(p.d) ? 'wkend' : ''}" data-d="${p.d}" data-m="${r.a * 60}" data-act="wkmAdd"${spAttr(p.d)}><div class="ncd-l">${xs.map(timedChip).join('')}</div></div>`;
+  }).join('')}`).join('');
   const a = new Date(ws + 'T12:00:00'), b = new Date(days[6] + 'T12:00:00');
   const f = (d, m) => d.toLocaleDateString(undefined, m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
-  return `<div class="wkv">
+  return `<div class="ncal wkv wkm">
     <div class="ncal-h"><h2 class="ncal-t">${esc(f(a, true))} – ${esc(f(b, a.getMonth() !== b.getMonth()))} <span>${b.getFullYear()}</span></h2><div class="ncal-nav"><button class="btn sm ghost" data-act="wkShift" data-n="-7" aria-label="Previous week">‹</button><button class="btn sm ghost" data-act="wkToday">Today</button><button class="btn sm ghost" data-act="wkShift" data-n="7" aria-label="Next week">›</button></div></div>
-    <div class="wk-s" style="--hh:${WK_H}px" data-ws="${ws}"><div class="wk-grid" style="--from:${from}">
-      <div class="wk-corner"></div>${heads}${gutter}${cols}
-    </div></div>
+    <div class="ncal-g wkm-g">${head}${body}</div>
   </div>`;
 }
 // Keep the week's scroll position across re-renders; on a new week, scroll to now (or 8am) and to the selected day.
@@ -2957,6 +2957,7 @@ document.addEventListener('pointerdown', (e) => {
     if (over) over.classList.add('drop');
     drag.over = over ? over.dataset.d || over.dataset.a : null;
     const sc = drag.src.closest('.wk-s');
+    if (over?.dataset.m != null && over.classList.contains('wkm-c')) drag.over = atMin(over.dataset.d, Number(over.dataset.m));
     if (over?.classList.contains('wk-col')) {
       const m = wkMinAt(over, ev.clientY - drag.dy + 4);
       drag.over = atMin(over.dataset.d, m);
@@ -3068,6 +3069,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'gapTask' && it) { sheet.close(); await scheduleAt(it, el.dataset.a); render(); }
     else if (act === 'placeTimes') { refreshPlaceTimes(true); }
     else if (act === 'wkToday') { S.day = today(); render(); }
+    else if (act === 'wkmAdd') { if (e.target.closest('.nc')) return; const a = atMin(el.dataset.d, Number(el.dataset.m)); openGap(a, addMinutes(a, 60)); }
     else if (act === 'wkAdd') { if (e.target !== el) return; const m = wkMinAt(el, e.clientY - 20); const a = atMin(el.dataset.d, Math.floor(m / 30) * 30); openGap(a, addMinutes(a, 60)); }
     else if (act === 'nuToggle') { S.nuClosed = !S.nuClosed; try { localStorage.setItem('life.nuClosed', S.nuClosed ? '1' : '0'); } catch {} render(); }
     else if (act === 'calToday') { S.calMonth = today().slice(0, 7); render(); }
