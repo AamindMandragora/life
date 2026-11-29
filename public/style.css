@@ -1600,3 +1600,17 @@ body[data-cal="1"] main { padding-top: 4px; }
 .ncal .ncd .ncd-l::-webkit-scrollbar { display: none; }
 .wkm .ncd { height: auto; display: block; }
 @media (max-width: 719px) { .ncal .ncd { height: 84px; } }
+
+/* catch up: the next days beside the card */
+.tri-sched { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 14px; margin-top: 18px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+.tri-day h4 { margin: 0 0 6px; display: flex; align-items: baseline; gap: 6px; font-weight: 400; }
+.tri-day h4 .ncd-n { padding: 0; }
+.tri-day h4 small { font-size: 12px; color: var(--ink-3); }
+.tri-day.due h4 small { color: var(--late); font-weight: 600; }
+.tri-dl { display: flex; flex-direction: column; gap: 3px; max-height: 360px; overflow-y: auto; scrollbar-width: none; }
+.tri-gap { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-radius: 6px; border: 1.5px dashed color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ink-2); font-size: 12px; }
+.tri-gap:hover { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ink); }
+.tri-gap b { color: var(--ok); }
+@media (min-width: 1000px) { .tasksv .tri { display: grid; grid-template-columns: minmax(360px, 1fr) 2fr; column-gap: 24px; align-items: start; } .tasksv .tri > .tri-top, .tasksv .tri > .tri-bar { grid-column: 1 / -1; } .tasksv .tri-sched { margin-top: 0; } }
+.tasksv .tri .tri-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.tasksv .tri .tri-k span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

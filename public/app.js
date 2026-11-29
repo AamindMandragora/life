@@ -2815,7 +2815,26 @@ function triageCard() {
       </div>
       ${S.triage.pick ? `<form class="tri-pick" data-act="triagePick"><input type="datetime-local" name="w" value="${esc(tdy || later || today() + 'T17:00')}" required><button class="btn">Schedule</button></form>` : ''}
     </div>
+    ${triageSchedule(it)}
   </div>`;
+}
+// The next few days beside the card: what's already on, and every free gap the task fits in (tap one to put it there).
+function triageSchedule(it) {
+  const t = today(), need = taskMin(it), due = it.date?.slice(0, 10);
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const n = Math.max(3, Math.min(7, due && due > t ? daysBetween(t, due) + 1 : 3));
+  const col = (d) => {
+    const from = d === t ? Math.ceil((nowMin + 5) / 15) * 15 : DAY_FROM;
+    const evs = dayEntries(d).timed.filter((e) => e.start.slice(0, 10) === d && minOf(e.end) > from).sort((a, b) => a.start.localeCompare(b.start));
+    const gaps = gapsOn(d, from).filter(([a, b]) => b - a >= need);
+    const rows = [
+      ...evs.map((e) => ({ m: minOf(e.start), html: `<div class="nc tri-ev" style="--c:${e.type === 'ext' && e.color ? esc(e.color) : colorOf(e.area)}"><i class="nc-dot"></i><span class="nc-tm">${esc(fmtTime(e.start.slice(11, 16)).replace(':00', ''))}</span><span class="nc-t">${esc(e.title)}</span></div>` })),
+      ...gaps.map(([a, b]) => ({ m: a, html: `<button type="button" class="tri-gap" data-act="triageAt" data-w="${atMin(d, a)}"><span>${esc(fmtTime(atMin(d, a).slice(11, 16)))}–${esc(fmtTime(atMin(d, b).slice(11, 16)))} free</span><b>+</b></button>` })),
+    ].sort((x, y) => x.m - y.m);
+    const dd = new Date(d + 'T12:00:00');
+    return `<div class="tri-day ${d === due ? 'due' : ''}"><h4><span class="ncd-n">${dd.getDate()}</span><small>${esc(d === t ? 'Today' : dd.toLocaleDateString(undefined, { weekday: 'short' }))}${d === due ? ' · due' : ''}</small></h4><div class="tri-dl">${rows.map((r) => r.html).join('') || '<p class="muted small">Nothing fits</p>'}</div></div>`;
+  };
+  return `<div class="tri-sched">${Array.from({ length: n }, (_, i) => col(addDays(t, i))).join('')}</div>`;
 }
 async function triageKey(k) {
   const it = byId(S.triage.q[S.triage.i]);
@@ -3085,6 +3104,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'triage') { S.triage = { q: triageQueue(), i: 0 }; if (S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
     else if (act === 'triageEnd') { S.triage = null; render(); }
     else if (act === 'triageKey') { await triageKey(el.dataset.k); }
+    else if (act === 'triageAt') { const it = byId(S.triage?.q[S.triage.i]); if (it) { await scheduleAt(it, el.dataset.w); S.triage.pick = false; S.triage.i++; render(); } }
     else if (act === 'schedOne' && it) { S.triage = { q: [it.id], i: 0 }; if (S.tab !== 'tasks') location.hash = '#/tasks'; else render(); }
     else if (act === 'setView') { S.view = el.dataset.v; try { localStorage.setItem('life-view', S.view); } catch {} render(); }
     else if (act === 'setCat') { S.cat = el.dataset.c; render(); }
