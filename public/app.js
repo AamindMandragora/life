@@ -44,7 +44,7 @@ function nav() {
       <a class="${on(r.name === 'home')}" href="#/">${icon('today')}Today</a>
       <a class="${on(r.name === 'cal')}" href="#/cal">${icon('cal')}Calendar</a>
       <a class="${on(r.name === 'db')}" href="#/db">${icon('items')}All items</a>
-      <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
+      <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
     <nav class="side-nav">${tags.map((t) => `<a class="${on(r.name === 'tag' && r.tag.split('/')[0] === t)}" href="#/t/${encodeURIComponent(t)}"><span class="swatch" style="--c:${tagColor(t)}"></span>${esc(tagLabel(t))}</a>`).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
@@ -66,7 +66,7 @@ function calPage(root) {
       <a class="btn sm" href="#/cal/${mode}/${today()}">Today</a>
       <a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, -1)}" aria-label="Previous">‹</a><a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, 1)}" aria-label="Next">›</a>
       <h1>${esc(calTitle(mode, date))}</h1><span class="grow"></span>
-      ${(S.friends || []).map((f, i) => `<button class="chip ${overlayOn().has(f.id) ? 'on' : ''}" data-act="overlay" data-id="${f.id}" title="Show ${esc(f.name)}'s calendar" style="--pc:${personColor(i + 1)}"><span class="pdot"></span> ${esc(f.name)}</button>`).join('')}
+      ${(S.friends || []).map((f, i) => `<button class="chip ${overlayOn().has(f.id) ? 'on' : ''}" data-act="overlay" data-id="${f.id}" title="Show ${esc(f.name)}'s calendar" style="--pc:${personColor(i + 1, f)}"><span class="pdot"></span> ${esc(f.name)}</button>`).join('')}
       <select id="cal-tag" aria-label="Show"><option value="">Everything</option>${topTags().map((t) => `<option ${filter === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div class="seg small">${['month', 'week', 'day'].map((m) => `<a class="${m === mode ? 'on' : ''}" href="#/cal/${m}/${date}">${m[0].toUpperCase() + m.slice(1)}</a>`).join('')}</div>
     </div>${body}</div>`;

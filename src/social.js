@@ -76,7 +76,11 @@ export async function handleSocial(req, env, url, uid, res, id, sub) {
     const b = await req.json().catch(() => ({}));
     if (b.handle !== undefined) await setHandle(env, uid, b.handle);
     if (b.name !== undefined) await setName(env, uid, b.name);
-    return json({ id: uid, name: await userName(env, uid), handle: await ensureHandle(env, uid) });
+    if (b.color !== undefined) {
+      if (b.color !== null && !/^#[0-9a-f]{6}$/i.test(b.color)) throw db.httpError(400, 'color must be #rrggbb');
+      await db.putSetting(env, uid, 'color', b.color);
+    }
+    return json({ id: uid, name: await userName(env, uid), handle: await ensureHandle(env, uid), color: await colorOf(env, uid) });
   }
   if (res === 'requests') {
     if (m === 'GET') return json(await requestsOf(env, uid));
@@ -116,7 +120,7 @@ export async function handleSocial(req, env, url, uid, res, id, sub) {
     const people = await Promise.all(ids.map(async (p) => {
       const all = await db.loadAll(env, p);
       const s = p === uid ? { items: all.items, rels: all.rels, tags: all.tags } : shareable(all);
-      return { id: p, name: await userName(env, p), me: p === uid, ...s };
+      return { id: p, name: await userName(env, p), color: all.settings?.color || null, me: p === uid, ...s };
     }));
     return json({ people });
   }
@@ -151,7 +155,8 @@ export async function setHandle(env, uid, h) {
   await env.DB.batch([env.DB.prepare('DELETE FROM handles WHERE user_id=?').bind(uid), env.DB.prepare('INSERT INTO handles (handle,user_id) VALUES (?,?)').bind(h, uid)]);
   return h;
 }
-const person = async (env, id) => ({ id, name: await userName(env, id), handle: await handleOf(env, id) });
+export const colorOf = async (env, id) => (await db.getSettings(env, id)).color || null;
+const person = async (env, id) => ({ id, name: await userName(env, id), handle: await handleOf(env, id), color: await colorOf(env, id) });
 export async function requestsOf(env, uid) {
   const [inc, out] = await Promise.all([
     env.DB.prepare('SELECT from_id id FROM friend_requests WHERE to_id=? ORDER BY created_at').bind(uid).all(),
@@ -224,6 +229,6 @@ export async function scoreboard(env, uid, days = 14) {
     let d = set.has(today) ? today : addDay(today, -1), streak = 0;
     while (set.has(d)) { streak++; d = addDay(d, -1); }
     const per_day = Array.from({ length: days }, (_, i) => { const day = addDay(today, i - days + 1); return { day, done: done.filter((x) => x.day === day).length }; });
-    return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), done_today: done.filter((x) => x.day === today).length, done_this_week: done.filter((x) => x.day >= ws).length, streak_days: streak, per_day, recent: done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10) };
+    return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), color: all.settings?.color || null, done_today: done.filter((x) => x.day === today).length, done_this_week: done.filter((x) => x.day >= ws).length, streak_days: streak, per_day, recent: done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10) };
   }));
 }

@@ -6,7 +6,7 @@ import { overlayItems, foreignSheet, personColor } from '/together.js';
 
 // Friends' items carry _who; they show in their person's color and are read-only.
 const theirs = (x) => !!x._who;
-const colorOf = (x) => (theirs(x) ? personColor(1 + Math.max(0, (S.friends || []).findIndex((f) => f.id === x._who))) : itemColor(x));
+const colorOf = (x) => { if (!theirs(x)) return itemColor(x); const i = Math.max(0, (S.friends || []).findIndex((f) => f.id === x._who)); return personColor(i + 1, S.friends?.[i]); };
 const whoTag = (x) => (theirs(x) ? `<b class="who">${esc((x._whoName || '?').slice(0, 1))}</b> ` : '');
 
 const HOUR = 48; // px per hour in the week/day grid

@@ -2,7 +2,7 @@
 import { S, $, $$, esc, toast, api, patchItem, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagLabel, tagCfg, allTags, fieldDefs, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
-import { friendsPanel } from '/together.js';
+import { friendsPanel, PERSON_COLORS } from '/together.js';
 import { enable, test, status } from '/notify.js';
 
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
@@ -168,6 +168,13 @@ export async function settingsPage(root) {
   const tokens = await api('tokens').catch(() => []);
   const providers = await fetch('/auth/providers').then((r) => r.json()).then((d) => d.providers || []).catch(() => []);
   root.innerHTML = `<div class="page narrow"><div class="ph"><h1>Settings</h1></div>
+    <section class="panel"><h2>You</h2>
+      <div class="frow"><label>Name</label><div class="fin"><input id="my-name" value="${esc(S.name || '')}" placeholder="What friends see"></div></div>
+      <div class="frow"><label>Handle</label><div class="fin"><span class="muted">@</span><input id="my-handle" value="${esc(S.handle || '')}" autocapitalize="off" spellcheck="false"></div></div>
+      <div class="frow"><label>Your color</label><div class="fin swatches">${PERSON_COLORS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="my-color" value="${c}" ${(S.settings.color || PERSON_COLORS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
+      <p class="muted small">Friends see you in this color on Together and on their calendar.</p>
+      <div class="row-btns"><button class="btn sm primary" data-act="rename">Save</button></div></section>
+    ${friendsPanel()}
     <section class="panel"><h2>Calendar</h2>
       <div class="frow"><label>Week starts</label><div class="fin"><select data-set="week_start"><option value="0" ${Number(s.week_start ?? 0) === 0 ? 'selected' : ''}>Sunday</option><option value="1" ${Number(s.week_start) === 1 ? 'selected' : ''}>Monday</option></select></div></div>
       <div class="frow"><label>Clock</label><div class="fin"><select data-set="clock"><option value="12">12-hour</option><option value="24" ${s.clock === '24' ? 'selected' : ''}>24-hour</option></select></div></div>
@@ -183,10 +190,6 @@ export async function settingsPage(root) {
       <div class="row-btns"><button class="btn sm" data-act="token" data-scope="api">New API token</button><button class="btn sm" data-act="token" data-scope="feed">New calendar feed</button><button class="btn sm" data-act="token" data-scope="mcp">New MCP link</button></div>
       <pre id="tok-out" class="tokout" hidden></pre></section>
     <section class="panel"><h2>Data</h2><div class="row-btns"><a class="btn sm" href="#" data-act="export">Download a backup</a></div></section>
-    <section class="panel"><h2>You</h2>
-      <div class="frow"><label>Name</label><div class="fin"><input id="my-name" value="${esc(S.name || '')}" placeholder="What friends see"></div></div>
-      <div class="frow"><label>Handle</label><div class="fin"><span class="muted">@</span><input id="my-handle" value="${esc(S.handle || '')}" autocapitalize="off" spellcheck="false"><button class="btn sm" data-act="rename">Save</button></div></div></section>
-    ${friendsPanel()}
     <section class="panel"><h2>Account</h2>
       <div class="row-btns"><button class="btn sm" data-act="device">Sign in on another device</button>
         ${providers.map((p) => `<button class="btn sm" data-act="linklogin" data-p="${p}">Use my ${p === 'github' ? 'GitHub' : 'Google'} login for this account</button>`).join('')}
@@ -216,8 +219,9 @@ export async function settingsAction(a, b) {
   } else if (a === 'rename') {
     const name = $('#my-name').value.trim(), handle = $('#my-handle').value.trim();
     if (!name) return toast('Your name cannot be empty');
-    const r = await api('me', { method: 'PUT', body: { name, handle } });
-    S.name = r.name; S.handle = r.handle; toast('Saved');
+    const color = document.querySelector('input[name=my-color]:checked')?.value;
+    const r = await api('me', { method: 'PUT', body: { name, handle, color } });
+    S.name = r.name; S.handle = r.handle; S.settings.color = r.color; toast('Saved');
     window.dispatchEvent(new Event('life:changed'));
   } else if (a === 'device') {
     // A fresh token as a sign-in link: open it on the other device (it is saved there and removed from the address).

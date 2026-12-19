@@ -21,7 +21,9 @@ export function streak(done) {
   while (days.has(d)) { n++; d = addDay(d, -1); }
   return n;
 }
-export const personColor = (i) => ['#7047eb', '#e5534b', '#2da44e', '#bf8700', '#4f7cff'][i % 5];
+// The color someone picked for themselves (Settings), or a default by position (0 = you).
+export const PERSON_COLORS = ['#7047eb', '#e5534b', '#2da44e', '#bf8700', '#4f7cff', '#d4558a', '#1b9aaa', '#e16f24'];
+export const personColor = (i, p) => p?.color || (p?.me || (!p && i === 0) ? S.settings?.color : null) || PERSON_COLORS[i % 5];
 
 function stats(p) {
   const t = today(), ws = weekStartOf(t, Number(S.settings.week_start ?? 0));
@@ -44,7 +46,7 @@ function chart(people, st) {
   const bars = st.flatMap((s, pi) => s.perDay.map((x, i) => {
     const h = (x.n / max) * 56;
     const bw = (gw * 0.7) / n;
-    return `<rect x="${i * gw + gw * 0.15 + pi * bw}" y="${60 - h}" width="${bw * 0.9}" height="${Math.max(h, x.n ? 1 : 0)}" rx="0.6" fill="${personColor(pi)}"><title>${esc(people[pi].name)} · ${fmtDay(x.d)}: ${x.n}</title></rect>`;
+    return `<rect x="${i * gw + gw * 0.15 + pi * bw}" y="${60 - h}" width="${bw * 0.9}" height="${Math.max(h, x.n ? 1 : 0)}" rx="0.6" fill="${personColor(pi, people[pi])}"><title>${esc(people[pi].name)} · ${fmtDay(x.d)}: ${x.n}</title></rect>`;
   })).join('');
   const labels = st[0].perDay.map((x, i) => (i % 2 === 1 ? `<span style="left:${(i + 0.5) * gw}%">${new Date(x.d + 'T12:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</span>` : '')).join('');
   return `<div class="chart"><svg viewBox="0 0 100 60" preserveAspectRatio="none">${bars}</svg><div class="clabels">${labels}</div></div>`;
@@ -56,7 +58,7 @@ function personToday(p, i) {
   const evs = occ.filter((o) => o.x.kind === 'event');
   const tasks = occ.filter((o) => o.x.kind === 'task');
   const row = (o) => `<div class="trow ${o.done ? 'done' : ''}" ${p.me ? `data-ref="${o.ref}"` : ''}>${o.x.kind === 'task' ? (p.me ? `<button class="cb ${o.done ? 'on' : ''}" data-act="done" data-ref="${o.ref}"></button>` : `<span class="cb ${o.done ? 'on' : ''}"></span>`) : `<span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span>`}<span class="grow t">${esc(o.x.title)}</span></div>`;
-  return `<section class="panel person" style="--pc:${personColor(i)}"><h2><span class="pdot"></span>${esc(p.me ? 'You' : p.name)}<span class="muted small">today</span></h2>
+  return `<section class="panel person" style="--pc:${personColor(i, p)}"><h2><span class="pdot"></span>${esc(p.me ? 'You' : p.name)}<span class="muted small">today</span></h2>
     ${evs.map(row).join('')}${tasks.map(row).join('')}${!evs.length && !tasks.length ? '<p class="muted small">Nothing today.</p>' : ''}</section>`;
 }
 
@@ -77,15 +79,15 @@ export async function togetherPage(root) {
     ${S.requests?.incoming?.length ? `<div class="banner">${S.requests.incoming.map((p) => `<span><b>${esc(p.name)}</b> wants to be friends</span><button class="btn sm primary" data-act="facc" data-id="${p.id}">Accept</button><button class="btn sm ghost" data-act="fdrop" data-id="${p.id}">Decline</button>`).join('')}</div>` : ''}
     <p class="lede">${lead ? `<b>${esc(lead.me ? 'You are' : lead.name + ' is')}</b> ahead this week.` : "It's a tie this week."}</p>
     <pre id="inv-out" class="tokout" hidden></pre>
-    <div class="score">${order.map((i, rank) => `<div class="scard" style="--pc:${personColor(i)}">
+    <div class="score">${order.map((i, rank) => `<div class="scard" style="--pc:${personColor(i, people[i])}">
       <div class="sname"><span class="pdot"></span>${esc(people[i].me ? 'You' : people[i].name)}${rank === 0 && lead ? ' <span class="crown" title="Leading">★</span>' : ''}</div>
       <div class="sbig">${st[i].week}<small> done this week</small></div>
       <div class="sstats"><span><b>${st[i].today}</b> today</span><span><b>${st[i].streak}</b> day streak</span><span><b>${st[i].onTime ?? '–'}${st[i].onTime != null ? '%' : ''}</b> on time</span><span class="${st[i].overdue ? 'warn' : ''}"><b>${st[i].overdue}</b> overdue</span></div>
     </div>`).join('')}</div>
-    <section class="panel"><h2>Last 14 days</h2>${chart(people, st)}<div class="legend">${people.map((p, i) => `<span><span class="pdot" style="--pc:${personColor(i)}"></span>${esc(p.me ? 'You' : p.name)}</span>`).join('')}</div></section>
+    <section class="panel"><h2>Last 14 days</h2>${chart(people, st)}<div class="legend">${people.map((p, i) => `<span><span class="pdot" style="--pc:${personColor(i, p)}"></span>${esc(p.me ? 'You' : p.name)}</span>`).join('')}</div></section>
     <div class="cols2">
       <div>${people.map(personToday).join('')}</div>
-      <section class="panel"><h2>Activity</h2>${feed.map(({ p, i, c }) => `<div class="feed"><span class="pdot" style="--pc:${personColor(i)}"></span><span class="grow"><b>${esc(p.me ? 'You' : p.name)}</b> did <span>${esc(c.x.title)}</span>${c.key ? ` <span class="muted small">(${esc(fmtDay(c.key))})</span>` : ''}</span><span class="muted small">${ago(c.at)}</span></div>`).join('') || '<p class="muted small">Nothing done yet. Go!</p>'}</section>
+      <section class="panel"><h2>Activity</h2>${feed.map(({ p, i, c }) => `<div class="feed"><span class="pdot" style="--pc:${personColor(i, p)}"></span><span class="grow"><b>${esc(p.me ? 'You' : p.name)}</b> did <span>${esc(c.x.title)}</span>${c.key ? ` <span class="muted small">(${esc(fmtDay(c.key))})</span>` : ''}</span><span class="muted small">${ago(c.at)}</span></div>`).join('') || '<p class="muted small">Nothing done yet. Go!</p>'}</section>
     </div>
   </div>`;
 }
@@ -156,7 +158,7 @@ export function friendsPanel() {
     <pre id="inv-out" class="tokout" hidden></pre>
     ${req.incoming.length ? `<h3 class="sub">Wants to be friends</h3>${req.incoming.map((p) => `<div class="trow">${who(p)}<button class="btn sm primary" data-act="facc" data-id="${p.id}">Accept</button><button class="btn sm ghost" data-act="fdrop" data-id="${p.id}">Decline</button></div>`).join('')}` : ''}
     ${req.outgoing.length ? `<h3 class="sub">Waiting on</h3>${req.outgoing.map((p) => `<div class="trow">${who(p)}<button class="btn sm ghost" data-act="fdrop" data-id="${p.id}">Cancel</button></div>`).join('')}` : ''}
-    <h3 class="sub">Your friends</h3>${(S.friends || []).map((p, i) => `<div class="trow"><span class="pdot" style="--pc:${personColor(i + 1)}"></span>${who(p)}<button class="btn sm ghost danger" data-act="rmfriend" data-id="${p.id}">Remove</button></div>`).join('') || '<p class="muted small">None yet.</p>'}
+    <h3 class="sub">Your friends</h3>${(S.friends || []).map((p, i) => `<div class="trow"><span class="pdot" style="--pc:${personColor(i + 1, p)}"></span>${who(p)}<button class="btn sm ghost danger" data-act="rmfriend" data-id="${p.id}">Remove</button></div>`).join('') || '<p class="muted small">None yet.</p>'}
     <p class="muted small">Friends see your items read-only. Mark a tag private in its page settings, or give an item a <code>private</code> field, to keep things to yourself.</p>
   </section>`;
 }
