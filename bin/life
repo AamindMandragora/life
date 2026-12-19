@@ -1,10 +1,16 @@
 #!/usr/bin/env node
-// CLI for Life. Config: ~/.config/life/config.json -> { "url": "...", "token": "..." } (LIFE_CONFIG overrides the path)
+// CLI for Life. Config: ~/.config/life/config.json -> { "url": "...", "token": "..." } (LIFE_CONFIG overrides the path).
+// --staging (or LIFE_PROFILE=staging) reads ~/.config/life/staging.json instead.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const cfgPath = process.env.LIFE_CONFIG || join(homedir(), '.config/life/config.json');
+const argv = process.argv.slice(2);
+const pi = argv.indexOf('--staging');
+if (pi >= 0) argv.splice(pi, 1);
+const profile = pi >= 0 ? 'staging' : process.env.LIFE_PROFILE || '';
+process.argv = [...process.argv.slice(0, 2), ...argv];
+const cfgPath = process.env.LIFE_CONFIG || join(homedir(), '.config/life/' + (profile ? profile + '.json' : 'config.json'));
 let cfg;
 try { cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { console.error(`missing ${cfgPath}`); process.exit(1); }
 
