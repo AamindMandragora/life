@@ -102,6 +102,38 @@ await step('item page', async () => {
   await p.waitForTimeout(400);
   await p.screenshot({ path: SP + '/f_item.png' });
 });
+await step('goals: add habit and reward, task points', async () => {
+  await p.goto(BASE + '/#/goals');
+  await p.waitForTimeout(600);
+  await p.click('.sec-h:has-text("Habits") details.add summary');
+  const f = p.locator('form[data-form=habit]').first();
+  await f.locator('[name=name]').fill('Gym test');
+  await f.locator('[name=target]').fill('3');
+  await f.locator('[name=tag]').selectOption('school');
+  await f.locator('button').click();
+  await p.waitForSelector('.hcard:has-text("Gym test")');
+  await p.click('.sec-h:has-text("Rewards") details.add summary');
+  const g = p.locator('form[data-form=reward]').first();
+  await g.locator('[name=name]').fill('Boba test');
+  await g.locator('[name=cost]').fill('5');
+  await g.locator('button').click();
+  await p.waitForSelector('.rcard:has-text("Boba test")');
+  // the task editor has a points stepper; set 3 and check it saved
+  await p.goto(BASE + '/#/db');
+  await p.waitForTimeout(400);
+  const hw = await p.evaluate(async () => (await (await fetch('/api/items?q=HW 12', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json())[0].id);
+  await p.click('text=HW 12', { timeout: 5000 });
+  await p.waitForSelector('#f-pts', { timeout: 5000 }).catch(async (e) => { await p.screenshot({ path: SP + '/f_goals_fail.png' }); throw e; });
+  await p.click('[data-s=pts][data-d="1"]');
+  await p.click('[data-s=pts][data-d="1"]');
+  await p.click('#sheet button:has-text("Save")');
+  await p.waitForTimeout(500);
+  const pts = await p.evaluate(async () => (await (await fetch('/api/items?q=HW 12', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json())[0].fields.points);
+  log.push('  HW 12 points ' + pts);
+  if (pts !== 3) throw new Error('points not saved');
+  await p.goto(BASE + '/#/goals'); await p.waitForTimeout(500);
+  await p.screenshot({ path: SP + '/f_goals.png', fullPage: true });
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

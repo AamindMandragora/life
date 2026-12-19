@@ -1,4 +1,5 @@
 // D1 data access. Every function takes the user id; nothing crosses users.
+import { onItemChange } from './game.js';
 import { KINDS, REL, DATE_RE, OCC_RE, isTimed, addMin, minutesBetween, normTag, splitRef, matches, sortValue, anchor } from '../public/core.js';
 
 export const now = () => new Date().toISOString();
@@ -119,7 +120,8 @@ function normalize(it) {
     start: it.start ?? (kind === 'event' ? it.date : null) ?? null,
     end: it.end ?? null,
     due: it.due ?? (kind === 'task' ? it.date : null) ?? null,
-    done_at: it.done_at ?? (it.done === true ? now() : null),
+    // Completion times always come from the server clock, so nothing can be backdated.
+    done_at: it.done_at || it.done === true ? now() : null,
     rrule: it.rrule ? String(it.rrule).replace(/^RRULE:/i, '') : null,
     occ: it.occ || {},
     fields: clean(it.fields),
@@ -149,7 +151,7 @@ function checkRel(type, a, b) {
 
 // list: items, each optionally with rels: [{type, to, occ}] (this item -> to) or [{type, from}] (from -> this item).
 // Items in the same call can refer to each other by a temporary "id" they give themselves.
-export async function createItems(env, uid, list) {
+export async function createItems(env, uid, list, opts = {}) {
   const t = now();
   const made = list.map((it) => {
     const x = normalize(it);
@@ -173,6 +175,7 @@ export async function createItems(env, uid, list) {
     }
   }
   for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+  if (!opts.imported) for (const m of made) if (m.done_at) await onItemChange(env, uid, null, m);
   return made.map(({ _rels, ...x }) => ({ ...x, rels: rels.filter((r) => r.from_id === x.id || r.to_id === x.id) }));
 }
 
@@ -181,8 +184,9 @@ export async function createItems(env, uid, list) {
 export async function updateItem(env, uid, id, patch) {
   const c = await getItem(env, uid, id);
   const n = { ...c, fields: { ...c.fields }, occ: { ...c.occ } };
-  for (const k of ['kind', 'title', 'body', 'start', 'end', 'due', 'done_at', 'rrule']) if (patch[k] !== undefined) n[k] = patch[k] === '' && k !== 'title' ? null : patch[k];
+  for (const k of ['kind', 'title', 'body', 'start', 'end', 'due', 'rrule']) if (patch[k] !== undefined) n[k] = patch[k] === '' && k !== 'title' ? null : patch[k];
   if (patch.notes !== undefined && patch.body === undefined) n.body = patch.notes || null;
+  if (patch.done_at !== undefined) n.done_at = patch.done_at ? c.done_at || now() : null;
   if (patch.done !== undefined) n.done_at = patch.done ? c.done_at || now() : null;
   if (typeof n.title === 'string') n.title = n.title.trim();
   if (n.rrule) n.rrule = String(n.rrule).replace(/^RRULE:/i, '');
@@ -191,6 +195,7 @@ export async function updateItem(env, uid, id, patch) {
     if (!OCC_RE.test(k)) throw httpError(400, 'occ keys are YYYY-MM-DD');
     if (v === null) { delete n.occ[k]; continue; }
     const o = { ...(n.occ[k] || {}), ...v };
+    if (v.done_at !== undefined) o.done_at = v.done_at ? n.occ[k]?.done_at || now() : null;
     for (const kk of Object.keys(o)) if (o[kk] === null || o[kk] === false) delete o[kk];
     if (Object.keys(o).length) n.occ[k] = o; else delete n.occ[k];
   }
@@ -214,6 +219,7 @@ export async function updateItem(env, uid, id, patch) {
     .bind(n.kind, n.title, n.body ?? null, n.start, n.end, n.due, n.done_at, n.rrule || null, JSON.stringify(n.occ), JSON.stringify(n.fields), n.updated_at, uid, c.id)];
   if (tags !== c.tags) stmts.push(env.DB.prepare('DELETE FROM item_tags WHERE item_id=?').bind(c.id), ...tagStmts(env, uid, c.id, tags));
   await env.DB.batch(stmts);
+  await onItemChange(env, uid, c, n);
   const rels = [];
   for (const r of patch.rels || []) rels.push(await addRel(env, uid, r.to ? { from: c.id, to: r.to, occ: r.occ, type: r.type } : { from: r.from, to: c.id, type: r.type }));
   return rels.length ? { ...n, rels } : n;

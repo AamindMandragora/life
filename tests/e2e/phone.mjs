@@ -8,7 +8,7 @@ const ctx = await b.newContext({ ...devices['iPhone 13'], timezoneId: 'America/C
 const p = await ctx.newPage();
 const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 await p.goto(BASE + '/#/?token=' + TOK); await p.waitForTimeout(800);
-const shots = [['home', '#/'], ['db', '#/db'], ['tag', '#/t/school'], ['month', '#/cal/month/2026-12-19'], ['together', '#/together'], ['settings', '#/settings']];
+const shots = [['home', '#/'], ['db', '#/db'], ['tag', '#/t/school'], ['month', '#/cal/month/2026-12-19'], ['together', '#/together'], ['goals', '#/goals'], ['settings', '#/settings']];
 const over = {};
 for (const [n, h] of shots) {
   await p.goto(BASE + '/' + h); await p.waitForTimeout(700);

@@ -59,7 +59,9 @@ function render() {
     <button type="button" class="btn sm" data-s="occ-done">${x.occ?.[st.occ]?.done_at ? 'Not done' : 'Done'}</button><button type="button" class="btn sm" data-s="occ-skip">Skip this one</button></div>` : '';
   const doneRow = x && k === 'task' && !x.rrule ? `<label class="donebox"><input type="checkbox" id="f-done" ${v.done_at ? 'checked' : ''}> Done</label>` : '';
   const when = k === 'task' ? `
-      <div class="frow"><label>Due</label><div class="fin"><input type="date" id="f-due-d" value="${dateOf(v.due)}" required><input type="time" id="f-due-t" value="${timeOf(v.due)}" step="300">${timeOf(v.due) ? '<button type="button" class="x" data-s="clear-time" title="No time">×</button>' : ''}</div></div>`
+      <div class="frow"><label>Due</label><div class="fin"><input type="date" id="f-due-d" value="${dateOf(v.due)}" required><input type="time" id="f-due-t" value="${timeOf(v.due)}" step="300">${timeOf(v.due) ? '<button type="button" class="x" data-s="clear-time" title="No time">×</button>' : ''}</div></div>
+      <div class="frow"><label>Points</label><div class="fin pts"><button type="button" class="btn sm" data-s="pts" data-d="-1" aria-label="Fewer points" ${v.done_at ? 'disabled' : ''}>−</button><input type="number" id="f-pts" min="0" max="10" step="1" value="${esc(v.fields?.points ?? 1)}" ${v.done_at ? 'disabled' : ''} aria-label="Points"><button type="button" class="btn sm" data-s="pts" data-d="1" aria-label="More points" ${v.done_at ? 'disabled' : ''}>+</button>
+        <span class="muted small">${v.done_at ? 'Counted when you finished it.' : 'Scores if planned an hour ahead. Late: half. A day early: +50%.'}</span></div></div>`
     : k === 'event' ? `
       <div class="frow"><label>Starts</label><div class="fin"><input type="date" id="f-s-d" value="${dateOf(v.start)}" required>${timed ? `<input type="time" id="f-s-t" value="${timeOf(v.start)}" step="300" required>` : ''}</div></div>
       <div class="frow"><label>Ends</label><div class="fin"><input type="date" id="f-e-d" value="${dateOf(v.end)}" required>${timed ? `<input type="time" id="f-e-t" value="${timeOf(v.end)}" step="300" required>` : ''}<label class="inline"><input type="checkbox" id="f-allday" ${timed ? '' : 'checked'}> All day</label></div></div>`
@@ -126,6 +128,7 @@ function readRepeat() {
 function fieldsHtml() {
   const defs = fieldDefs(st.v.tags);
   const keys = new Set(defs.map((d) => d.key));
+  keys.add('points');
   const inp = (d, val) => {
     const id = `data-field="${esc(d.key)}"`;
     if (d.type === 'select') return `<select ${id}><option value=""></option>${(d.options || []).map((o) => `<option ${String(val) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
@@ -210,6 +213,7 @@ function readForm() {
   }
   if (g('f-freq')) v.rrule = readRepeat();
   if ($('[data-field]', dlg())) v.fields = { ...v.fields, ...readFields() };
+  if (v.kind === 'task' && g('f-pts') && !g('f-pts').disabled) { const p = Math.max(0, Math.min(10, Math.round(Number(g('f-pts').value)))); v.fields = { ...v.fields, points: p === 1 || Number.isNaN(p) ? null : p }; }
   for (const [kk, vv] of Object.entries(v.fields)) if (vv === null) delete v.fields[kk];
   const tag = g('f-tag')?.value;
   if (tag && normTag(tag)) { v.tags = [...new Set([...v.tags, normTag(tag)])]; }
@@ -306,6 +310,7 @@ export function bindSheet() {
       return render();
     }
     readForm();
+    if (a === 'pts') { const i = $('#f-pts', dlg()); i.value = Math.max(0, Math.min(10, (Number(i.value) || 0) + Number(b.dataset.d))); return; }
     if (a === 'show') { st.show.add(b.dataset.k); if (b.dataset.k === 'fields') st.v.fields[''] = ''; if (b.dataset.k === 'repeat' && !st.v.rrule) st.v.rrule = 'FREQ=WEEKLY'; render(); if (b.dataset.k === 'rels') $('#f-relq')?.focus(); if (b.dataset.k === 'tags') $('#f-tag')?.focus(); if (b.dataset.k === 'notes') $('#f-body')?.focus(); }
     else if (a === 'untag') { st.v.tags = st.v.tags.filter((t) => t !== b.dataset.t); render(); }
     else if (a === 'unfield') { delete st.v.fields[b.dataset.k]; render(); }

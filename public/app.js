@@ -1,11 +1,12 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, $$, esc, toast, loadAll, toggleDone, saveTag, hasToken, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon } from '/ui.js';
+import { S, $, $$, esc, toast, loadAll, toggleDone, saveTag, hasToken, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon, api } from '/ui.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
 import { homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
 import { widgetsPage, widgetEditor, notifyWidgets } from '/widgets.js';
 import { resync } from '/notify.js';
+import { goalsPage, goalsAction, goalsSubmit, habitLine } from '/goals.js';
 import { togetherPage, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
 
 const view = $('#view');
@@ -30,6 +31,7 @@ function parseRoute() {
   if (a === 'settings') return { name: 'settings' };
   if (a === 'together') return { name: 'together' };
   if (a === 'friends') return { name: 'friends' };
+  if (a === 'goals') return { name: 'goals' };
   if (a === 'join') return { name: 'join', code: b };
   return { name: 'home' };
 }
@@ -44,13 +46,14 @@ function nav() {
       <a class="${on(r.name === 'home')}" href="#/">${icon('today')}Today</a>
       <a class="${on(r.name === 'cal')}" href="#/cal">${icon('cal')}Calendar</a>
       <a class="${on(r.name === 'db')}" href="#/db">${icon('items')}All items</a>
+      <a class="${on(r.name === 'goals')}" href="#/goals">${icon('trophy')}Goals</a>
       <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
     <nav class="side-nav">${tags.map((t) => `<a class="${on(r.name === 'tag' && r.tag.split('/')[0] === t)}" href="#/t/${encodeURIComponent(t)}"><span class="swatch" style="--c:${tagColor(t)}"></span>${esc(tagLabel(t))}</a>`).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
     ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>` : ''}
     <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">${icon('widgets')}Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">${icon('settings')}Settings</a></nav>`;
-  const title = { friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
+  const title = { goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
 }
@@ -87,7 +90,7 @@ function render({ keepScroll = false } = {}) {
   view.replaceChildren(root);
   const r = route;
   try {
-    if (r.name === 'home') homePage(root);
+    if (r.name === 'home') { homePage(root); todayGoals(root); }
     else if (r.name === 'cal') calPage(root);
     else if (r.name === 'tasks') renderView(root, loadCfg('tasks', TASKS_VIEW), { key: 'tasks' });
     else if (r.name === 'db') { const cfg = loadCfg('db', DEFAULT_VIEW); if (r.q.tag !== undefined) cfg.tag = r.q.tag; renderView(root, cfg, { key: 'db' }); }
@@ -99,6 +102,7 @@ function render({ keepScroll = false } = {}) {
     else if (r.name === 'settings') settingsPage(root);
     else if (r.name === 'together') togetherPage(root).catch((e) => (root.innerHTML = `<p class="pad warn">${esc(e.message)}</p>`));
     else if (r.name === 'join') joinPage(root, r.code, true);
+    else if (r.name === 'goals') goalsPage(root).catch((e) => (root.innerHTML = `<p class="pad warn">${esc(e.message)}</p>`));
     else if (r.name === 'friends') root.innerHTML = `<div class="page narrow"><div class="ph"><a class="muted" href="#/together">‹ Together</a></div>${friendsPanel()}</div>`;
   } catch (e) { console.error(e); root.innerHTML = `<p class="pad warn">${esc(e.message)}</p>`; }
   if (sc) { document.scrollingElement.scrollTop = sc.top; if (sc.grid != null && $('.gscroll')) $('.gscroll').scrollTop = sc.grid; }
@@ -151,6 +155,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'menu') document.body.classList.toggle('drawer');
     else if (a === 'invite') await makeInvite();
     else if (['facc', 'fdrop', 'rmfriend'].includes(a)) await friendAction(a, b);
+    else if (['claim', 'rmhabit', 'rmreward', 'dispute', 'undispute'].includes(a)) await goalsAction(a, b);
     else if (a === 'overlay') {
       const s = overlayOn();
       if (s.has(b.dataset.id)) s.delete(b.dataset.id); else { s.add(b.dataset.id); await loadFriend(b.dataset.id); }
@@ -161,6 +166,7 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); }
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.dataset.form === 'habit' || e.target.dataset.form === 'reward') { e.preventDefault(); await goalsSubmit(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form !== 'freq') return;
   e.preventDefault();
   const h = new FormData(e.target).get('handle').trim();
@@ -175,6 +181,14 @@ document.addEventListener('keydown', (e) => {
   else if (r.name === 'cal' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'j' || e.key === 'k')) location.hash = `#/cal/${r.mode}/${calStep(r.mode, r.date, e.key === 'ArrowLeft' || e.key === 'k' ? -1 : 1)}`;
 });
 
+// Today: a strip with today's points and every habit's progress.
+async function todayGoals(root) {
+  const p = await api('progress').catch(() => null);
+  if (!p || (!p.habits.length && !p.recent.length)) return;
+  const ph = root.querySelector('.ph');
+  if (!ph) return;
+  ph.insertAdjacentHTML('afterend', `<a class="tgoals" href="#/goals"><span class="tg-pts"><b>${p.today_points}</b> pts today · <b>${p.week}</b> this week</span>${p.habits.map(habitLine).join('')}</a>`);
+}
 function overlayOn() { try { return new Set(JSON.parse(localStorage.getItem('life-overlay') || '[]')); } catch { return new Set(); } }
 const refresh = () => { render({ keepScroll: true }); notifyWidgets(); };
 window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });

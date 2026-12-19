@@ -2,10 +2,11 @@
 import * as db from './store.js';
 import { occurrences, utcToLocal, addDay, ymdOf, isTimed, anchor, matches, relIndex, REL, KINDS } from '../public/core.js';
 import { makeToken } from './auth.js';
-import { handleSocial, userName, ensureHandle, friendsOf, requestsOf } from './social.js';
+import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds } from './social.js';
+import { handleGame } from './game.js';
 
 export const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...headers } });
-const PRIVATE = new Set(['push_subs', 'push_last', 'push_log']);
+const PRIVATE = new Set(['push_subs', 'push_last', 'push_log', 'nudged']);
 const publicSettings = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !PRIVATE.has(k)));
 
 export async function localNow(env, uid, settings) {
@@ -59,6 +60,8 @@ export async function handleApi(req, env, url, uid) {
   const sp = Object.fromEntries(url.searchParams);
 
   if (!res) return json({ api: 'life', version: 3, docs: `${url.origin}/api.md`, sdk: `${url.origin}/sdk.js`, kinds: KINDS, relations: REL });
+  const game = await handleGame(req, env, url, uid, res, id, sub, { friendIds, userName });
+  if (game) return game;
   const social = await handleSocial(req, env, url, uid, res, id, sub);
   if (social) return social;
   if (res === 'me') return json({ user: uid, name: await userName(env, uid), handle: await ensureHandle(env, uid) });
@@ -166,7 +169,7 @@ export async function handleApi(req, env, url, uid) {
     const b = await body();
     const have = new Set((await db.loadAll(env, uid)).items.map((x) => x.id));
     const items = (b.items || []).filter((x) => !have.has(x.id));
-    const made = await db.createItems(env, uid, items.map(({ rels, ...x }) => x));
+    const made = await db.createItems(env, uid, items.map(({ rels, ...x }) => x), { imported: true });
     let rels = 0;
     for (const r of b.rels || []) { try { await db.addRel(env, uid, { from: r.from_id, to: r.to_id, occ: r.to_occ, type: r.type }); rels++; } catch {} }
     return json({ created: made.length, rels });

@@ -8,6 +8,7 @@ import { handleApi, json } from './api.js';
 import * as db from './store.js';
 import { apiUser, pathUser, handleAuth } from './auth.js';
 import { handleJoin } from './social.js';
+import { settle, nudges } from './game.js';
 
 // Cron (every 5 min): push reminders that came due since the last run, for every user with a device.
 async function runReminders(env, uid) {
@@ -36,6 +37,18 @@ const why = (st) => (st === 201 || st === 200 ? 'delivered' : GONE.has(st) ? 'th
 async function cron(env) {
   const { results } = await env.DB.prepare("SELECT DISTINCT user_id FROM settings WHERE key='push_subs'").all();
   for (const r of results) await runReminders(env, r.user_id).catch((e) => console.log('reminders', r.user_id, e));
+  // Habits: charge missed periods, and at 8pm local nudge about anything still at risk (once a day).
+  const { results: hs } = await env.DB.prepare('SELECT DISTINCT user_id FROM habits WHERE archived=0').all();
+  for (const { user_id: uid } of hs) {
+    try {
+      await settle(env, uid);
+      const s = await db.getSettings(env, uid);
+      const local = utcToLocal(Date.now(), s.tz || 'America/Chicago');
+      if (local.slice(11, 13) !== '20' || s.nudged === local.slice(0, 10) || !(s.push_subs || []).length) continue;
+      await db.putSetting(env, uid, 'nudged', local.slice(0, 10));
+      for (const n of await nudges(env, uid)) for (const sub of s.push_subs) await sendPush(sub, n, env).catch(() => 0);
+    } catch (e) { console.log('habits', uid, e); }
+  }
 }
 
 async function push(req, env, uid, id, url) {

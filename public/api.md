@@ -116,6 +116,31 @@ await life.task('HW 1', '2027-01-26T21:00', { tags: ['school/CS 374'], rels: [{ 
 const week = await life.range('2027-01-18', '2027-01-24');
 ```
 
+## Points, habits and rewards
+
+Scores are computed on the server from its own clock and kept in an append-only ledger. Clients can't set completion times (`done_at` in a request just means "done now").
+
+- A finished task earns `fields.points` (default 1, 0–10).
+  - **Unplanned** (created less than an hour before it was finished): 0.
+  - **Late** (after its due date/time): half.
+  - **Early** (a day or more before it's due, and created at least a day ahead): +50%.
+  - **Extra** (beyond a habit's target for that day/week): +50%.
+- Undoing a completion voids its entry; friends can **dispute** an entry for 3 days, which holds its points until they withdraw.
+- A **habit** is `{name, tag?, query?, target, period: "day"|"week", stake}`. Tasks under the tag (and/or with the word in the title) count. When a period closes short, you lose `stake` per missing completion and the streak breaks. The period a habit is created in is free. Changing its target, period, tag or word restarts it.
+- A **reward** is `{name, cost?, habit_id?, streak?}`. Claiming spends `cost` points; a streak reward can be claimed once per streak. Friends get a push when you claim one.
+- Level n takes 10 + 20 + … + 10n lifetime points.
+
+| | |
+|---|---|
+| `GET /api/progress` | balance, week, today_points, lifetime, level, habits (count, target, streak, best, at_risk), rewards (can_claim), recent ledger, per_day |
+| `GET/POST /api/habits`, `PUT/DELETE /api/habits/:id` | |
+| `GET/POST /api/rewards`, `PUT/DELETE /api/rewards/:id`, `POST /api/rewards/:id/claim` | |
+| `POST /api/friends/:id/dispute` `{entry, on?}` | `on: false` withdraws |
+
+`GET /api/together` includes each person's `progress` (private items show as "Something private"). `PUT /api/me` also takes `color` (`#rrggbb`, or null).
+
+MCP tools: `get_progress`, `save_habit`, `delete_habit`, `save_reward`, `delete_reward`, `claim_reward`, `dispute_completion`; `get_scoreboard` is points-based.
+
 ## MCP
 
 `POST /mcp` with `Authorization: Bearer <api or mcp token>` (or the token in the path: `/mcp/<mcp token>`). Tools are named verb_noun and share argument names: `id`, `occurrence` (YYYY-MM-DD, for one occurrence of a repeating item), `from`/`to`, `tag`, `query`, `friend` (id or @handle). Every item comes back in one shape: `{id, kind, title, due | start/end, done, repeats, tags, fields, body, links}`. Results are in `structuredContent` too.

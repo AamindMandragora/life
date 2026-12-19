@@ -1,5 +1,6 @@
 // Sharing: invite links, friends, and what friends can see of each other.
 import * as db from './store.js';
+import { progress, forFriend } from './game.js';
 import { makeToken, OWNER } from './auth.js';
 import { hasTag, utcToLocal, addDay, weekStartOf } from '../public/core.js';
 
@@ -120,7 +121,9 @@ export async function handleSocial(req, env, url, uid, res, id, sub) {
     const people = await Promise.all(ids.map(async (p) => {
       const all = await db.loadAll(env, p);
       const s = p === uid ? { items: all.items, rels: all.rels, tags: all.tags } : shareable(all);
-      return { id: p, name: await userName(env, p), color: all.settings?.color || null, me: p === uid, ...s };
+      const pr = await progress(env, p);
+      const priv = Object.entries(all.tags || {}).filter(([, c]) => c?.private).map(([t]) => t);
+      return { id: p, name: await userName(env, p), color: all.settings?.color || null, me: p === uid, ...s, progress: p === uid ? pr : forFriend(pr, priv) };
     }));
     return json({ people });
   }

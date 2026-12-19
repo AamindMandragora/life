@@ -1,3 +1,4 @@
+import { habitLine, entryRow } from '/goals.js';
 // Sharing in the app: the Together dashboard, joining through an invite, and friends' items on your calendar.
 import { S, $, esc, api, toast, setToken, today, localYmd, fmtTime, fmtDay, fmtWhen, itemColor, isTimed, addDay, PALETTE } from '/ui.js';
 import { occurrences, weekStartOf, dayDiff } from '/core.js';
@@ -70,10 +71,11 @@ export async function togetherPage(root) {
       <p class="lede">Add a friend to see each other's tasks and events, and compete on what you get done.</p>${friendsPanel()}</div>`;
     return;
   }
-  const st = people.map(stats);
-  const order = people.map((p, i) => i).sort((a, b) => st[b].week - st[a].week);
-  const lead = st[order[0]].week > st[order[1]].week ? people[order[0]] : null;
-  const feed = people.flatMap((p, i) => st[i].done.slice(0, 30).map((c) => ({ p, i, c }))).sort((a, b) => b.c.at.localeCompare(a.c.at)).slice(0, 25);
+  const st = people.map((p) => { const s = stats(p), g = p.progress; return { ...s, pts: g.week, ptsToday: g.today_points, level: g.level, habits: g.habits, perDay: g.per_day.map((x) => ({ d: x.day, n: Math.max(0, x.points) })) }; });
+  const order = people.map((p, i) => i).sort((a, b) => st[b].pts - st[a].pts);
+  const lead = st[order[0]].pts > st[order[1]].pts ? people[order[0]] : null;
+  const feed = people.flatMap((p, i) => p.progress.recent.filter((e) => e.kind !== 'missed' || e.points).slice(0, 30).map((e) => ({ p, i, e }))).sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 30);
+  const when = (e) => (e.kind === 'missed' ? fmtDay(e.day) : ago(e.at));
   root.innerHTML = `<div class="page together">
     <div class="ph"><h1>Together</h1><span class="grow"></span><a class="btn sm ghost" href="#/friends">Friends${S.requests?.incoming?.length ? ` <span class="count">${S.requests.incoming.length}</span>` : ''}</a></div>
     ${S.requests?.incoming?.length ? `<div class="banner">${S.requests.incoming.map((p) => `<span><b>${esc(p.name)}</b> wants to be friends</span><button class="btn sm primary" data-act="facc" data-id="${p.id}">Accept</button><button class="btn sm ghost" data-act="fdrop" data-id="${p.id}">Decline</button>`).join('')}</div>` : ''}
@@ -81,13 +83,14 @@ export async function togetherPage(root) {
     <pre id="inv-out" class="tokout" hidden></pre>
     <div class="score">${order.map((i, rank) => `<div class="scard" style="--pc:${personColor(i, people[i])}">
       <div class="sname"><span class="pdot"></span>${esc(people[i].me ? 'You' : people[i].name)}${rank === 0 && lead ? ' <span class="crown" title="Leading">★</span>' : ''}</div>
-      <div class="sbig">${st[i].week}<small> done this week</small></div>
-      <div class="sstats"><span><b>${st[i].today}</b> today</span><span><b>${st[i].streak}</b> day streak</span><span><b>${st[i].onTime ?? '–'}${st[i].onTime != null ? '%' : ''}</b> on time</span><span class="${st[i].overdue ? 'warn' : ''}"><b>${st[i].overdue}</b> overdue</span></div>
+      <div class="sbig">${st[i].pts}<small> pts this week</small></div>
+      <div class="sstats"><span><b>${st[i].ptsToday}</b> pts today</span><span><b>${st[i].week}</b> done</span><span>level <b>${st[i].level}</b></span><span><b>${st[i].onTime ?? '–'}${st[i].onTime != null ? '%' : ''}</b> on time</span><span class="${st[i].overdue ? 'warn' : ''}"><b>${st[i].overdue}</b> overdue</span></div>
+      ${st[i].habits.length ? `<div class="shabits">${st[i].habits.map(habitLine).join('')}</div>` : ''}
     </div>`).join('')}</div>
-    <section class="panel"><h2>Last 14 days</h2>${chart(people, st)}<div class="legend">${people.map((p, i) => `<span><span class="pdot" style="--pc:${personColor(i, p)}"></span>${esc(p.me ? 'You' : p.name)}</span>`).join('')}</div></section>
+    <section class="panel"><h2>Points, last 14 days</h2>${chart(people, st)}<div class="legend">${people.map((p, i) => `<span><span class="pdot" style="--pc:${personColor(i, p)}"></span>${esc(p.me ? 'You' : p.name)}</span>`).join('')}</div></section>
     <div class="cols2">
       <div>${people.map(personToday).join('')}</div>
-      <section class="panel"><h2>Activity</h2>${feed.map(({ p, i, c }) => `<div class="feed"><span class="pdot" style="--pc:${personColor(i, p)}"></span><span class="grow"><b>${esc(p.me ? 'You' : p.name)}</b> did <span>${esc(c.x.title)}</span>${c.key ? ` <span class="muted small">(${esc(fmtDay(c.key))})</span>` : ''}</span><span class="muted small">${ago(c.at)}</span></div>`).join('') || '<p class="muted small">Nothing done yet. Go!</p>'}</section>
+      <section class="panel"><h2>Activity</h2><p class="muted small">Something look off? You can dispute a friend's points for 3 days.</p>${feed.map(({ p, i, e }) => `<div class="feed"><span class="pdot" style="--pc:${personColor(i, p)}"></span><b>${esc(p.me ? 'You' : p.name)}</b>${entryRow(e, { mine: p.me, friend: p.id })}<span class="muted small">${when(e)}</span></div>`).join('') || '<p class="muted small">Nothing done yet. Go!</p>'}</section>
     </div>
   </div>`;
 }

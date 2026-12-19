@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS friends (user_id TEXT NOT NULL, friend_id TEXT NOT NU
 -- Unique @handles, and pending friend requests (from asks to).
 CREATE TABLE IF NOT EXISTS handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS friend_requests (from_id TEXT NOT NULL, to_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (from_id, to_id));
+-- Game: habits (targets per day/week), rewards, and the append-only points ledger (see src/game.js).
+CREATE TABLE IF NOT EXISTS habits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, tag TEXT, query TEXT, target INTEGER NOT NULL, period TEXT NOT NULL CHECK (period IN ('day','week')), stake REAL NOT NULL DEFAULT 1, created_at TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS rewards (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, cost REAL, habit_id TEXT, streak INTEGER, note TEXT, created_at TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, points REAL NOT NULL, item_id TEXT, occ TEXT, title TEXT, tags TEXT, habit_id TEXT, reward_id TEXT, period TEXT, status TEXT NOT NULL DEFAULT 'ok', detail TEXT, disputed_by TEXT);
+CREATE INDEX IF NOT EXISTS ledger_user_at ON ledger (user_id, at);
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_missed_once ON ledger (user_id, habit_id, period) WHERE kind = 'missed';
 -- One-time codes: kind 'friend' (an invite link: makes an account or adds a friend) or 'link' (attach a Google/GitHub login to an account).
 CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'friend', created_at TEXT NOT NULL, expires INTEGER NOT NULL, used_by TEXT);
 

@@ -4,6 +4,7 @@ import * as db from './store.js';
 import { dayView, rangeRows, itemDetail, localNow } from './api.js';
 import { friendsOf, requestsOf, requestFriend, acceptFriend, dropRequest, unfriend, resolveFriend, shareable, scoreboard, handleOf, ensureHandle, userName } from './social.js';
 import { REL, addDay, splitRef } from '../public/core.js';
+import { forFriend, progress, saveHabit, deleteHabit, saveReward, deleteReward, claimReward, dispute } from './game.js';
 
 const PROTOCOL = '2025-06-18';
 const INSTRUCTIONS = `Life is a shared planner. Everything is an item of one of three kinds:
@@ -14,6 +15,7 @@ Dates are local time: "YYYY-MM-DD" (all day) or "YYYY-MM-DDTHH:MM". Call get_day
 Optional on any item: body (notes), tags (slash paths like "school/CS 374"; the first part is a page in the app), fields (any properties, e.g. {"location": "Siebel 1404"}), rrule (repeat rule, e.g. "FREQ=WEEKLY;BYDAY=TU,TH").
 Links between items (from -> to): ${Object.entries(REL).map(([k, v]) => `${k} = ${v.from} ${v.reads} ${v.to}`).join('; ')}.
 Repeating items: get_schedule returns one row per occurrence with occurrence = "YYYY-MM-DD"; pass that occurrence to complete_item, update_item (occurrences) or link_items to act on just that one.
+Points: a finished task earns fields.points (default 1, max 10). Only tasks planned at least an hour ahead score; late = half; a day early (planned a day ahead) = +50%; beyond a habit's target = +50%. Habits are targets like "gym 3x/week"; missing one costs points and breaks its streak. Use get_progress to see where things stand.
 Ids accept a unique prefix of 8+ characters. Friends are people who share with each other: their items are read-only (get_schedule with friend, get_scoreboard).`;
 
 // ---------- schemas ----------
@@ -50,7 +52,14 @@ const TOOLS = [
   ['add_friend', 'Add friend', W, 'Send a friend request to an @handle (or accept theirs if they already asked).', O({ handle: str() }, ['handle'])],
   ['answer_friend_request', 'Answer friend request', W, 'Accept or decline a request someone sent you (or cancel one you sent).', O({ friend: str('id or @handle'), accept: { type: 'boolean' } }, ['friend', 'accept'])],
   ['remove_friend', 'Remove friend', D, 'Stop sharing with a friend (both ways).', O({ friend: str('id or @handle') }, ['friend'])],
-  ['get_scoreboard', 'Get scoreboard', RO, 'You and your friends side by side: done today, done this week, streak, per day for the last N days, and recent completions.', O({ days: { type: 'number', description: 'default 14' } })],
+  ['get_scoreboard', 'Get scoreboard', RO, 'You and your friends side by side: points this week and today, level, each habit (count, target, streak, at risk) and recent points (with entry ids for dispute_completion).', O({})],
+  ['get_progress', 'Get progress', RO, 'Points (balance, this week, today, lifetime, level), every habit with this period\'s count, streak and best, rewards with whether they can be claimed, and the recent points history.', O({})],
+  ['save_habit', 'Save habit', W, 'Create (no id) or change a habit: a target number of tasks per day or week, counted from tasks under a tag (and/or with a word in the title). stake = points lost per missing completion when a period ends short (default 1). Changing the target, period, tag or word restarts the habit.', O({ id: str(), name: str(), tag: str(), query: str('word that must be in the task title'), target: { type: 'number' }, period: { type: 'string', enum: ['day', 'week'] }, stake: { type: 'number' } }, ['name', 'target', 'period'])],
+  ['delete_habit', 'Delete habit', D, 'Stop tracking a habit (its history stays in the points log).', O({ id: str() }, ['id'])],
+  ['save_reward', 'Save reward', W, 'Create (no id) or change a reward: cost in points, and/or a streak length on a habit (habit_id + streak). Claiming spends the points.', O({ id: str(), name: str(), cost: { type: 'number' }, habit_id: str(), streak: { type: 'number' }, note: str() }, ['name'])],
+  ['delete_reward', 'Delete reward', D, 'Remove a reward.', O({ id: str() }, ['id'])],
+  ['claim_reward', 'Claim reward', W, 'Claim a reward that is unlocked (spends its points; friends are notified). Only do this when the user says they are taking it.', O({ id: str() }, ['id'])],
+  ['dispute_completion', 'Dispute completion', W, "Put a friend's completion on hold (within 3 days), or withdraw your dispute with on=false. entry is the ledger id from get_scoreboard or the friend's progress.", O({ friend: str('id or @handle'), entry: str(), on: { type: 'boolean' } }, ['friend', 'entry'])],
   ['list_widgets', 'List widgets', RO, 'Widgets (small HTML programs shown on pages), with their code.', O({})],
   ['save_widget', 'Save widget', W, 'Create (no id) or replace a widget. code is an HTML document with a <script>; inside, the global life has items(filter), range(from, to, filter), today(), get(id), create(item), update(id, patch), done(ref, undo), together(), on("change", fn). place: "home" or "tag:<name>".', O({ id: str(), name: str(), code: str(), place: str(), height: { type: 'number' } }, ['name', 'code'])],
 ].map(([name, title, annotations, description, inputSchema]) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } }));
@@ -118,7 +127,22 @@ const handlers = {
     return accept ? acceptFriend(env, uid, p.id) : dropRequest(env, uid, p.id);
   },
   async remove_friend(env, uid, { friend }) { return unfriend(env, uid, await resolveFriend(env, uid, friend)); },
-  async get_scoreboard(env, uid, { days }) { return { people: await scoreboard(env, uid, Math.min(60, days || 14)) }; },
+  async get_scoreboard(env, uid) {
+    const ids = [uid, ...(await friendIds(env, uid))];
+    return { people: await Promise.all(ids.map(async (p) => {
+      const all = await db.loadAll(env, p);
+      const priv = Object.entries(all.tags || {}).filter(([, c]) => c?.private).map(([t]) => t);
+      const pr = p === uid ? await progress(env, p) : forFriend(await progress(env, p), priv);
+      return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), points_this_week: pr.week, points_today: pr.today_points, level: pr.level, habits: pr.habits.map((h) => ({ name: h.name, count: h.count, target: h.target, period: h.period, streak: h.streak, at_risk: h.at_risk })), recent: pr.recent.slice(0, 15).map((e) => ({ entry: e.id, kind: e.kind, title: e.title, points: e.points, status: e.status, at: e.at, why: e.detail?.reasons })) };
+    })) };
+  },
+  async get_progress(env, uid) { return progress(env, uid); },
+  async save_habit(env, uid, { id, ...h }) { return { habit: await saveHabit(env, uid, id || null, h) }; },
+  async delete_habit(env, uid, { id }) { return deleteHabit(env, uid, id); },
+  async save_reward(env, uid, { id, ...r }) { return { reward: await saveReward(env, uid, id || null, r) }; },
+  async delete_reward(env, uid, { id }) { return deleteReward(env, uid, id); },
+  async claim_reward(env, uid, { id }) { return claimReward(env, uid, id); },
+  async dispute_completion(env, uid, a) { return dispute(env, uid, await resolveFriend(env, uid, a.friend), a.entry, a.on !== false); },
   async list_widgets(env, uid) { return { widgets: (await db.loadAll(env, uid)).widgets.map((w) => ({ id: w.id, name: w.name, place: w.config?.place || 'home', height: w.config?.height, code: w.code })) }; },
   async save_widget(env, uid, w) { const r = await db.saveWidget(env, uid, w.id || null, { name: w.name, code: w.code, config: clean({ place: w.place || 'home', height: w.height }) }); return { widget: { id: r.id, name: r.name } }; },
 };
