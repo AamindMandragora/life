@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: for f in src/*.js public/*.js public/widgets/*.js bin/life; do node --check "$f"; done
+      - run: for f in src/*.js public/*.js bin/life; do node --check "$f"; done
   deploy:
     needs: check
     if: github.ref == 'refs/heads/master'

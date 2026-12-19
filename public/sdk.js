@@ -1,17 +1,13 @@
-// Life SDK: a tiny, dependency-free client for the Life API. Works in browsers, Node 18+, Deno, Workers, Apps Script-like fetch environments.
+// Life SDK: a tiny, dependency-free client for the Life API (browsers, Node 18+, Deno, Workers, Scriptable).
 //   import { Life } from 'https://life.advayth.workers.dev/sdk.js';
 //   const life = new Life({ url: 'https://life.advayth.workers.dev', token: process.env.LIFE_TOKEN });
-//   await life.add('HW 12 374 due dec 8 9pm');                 // quick-add language
-//   await life.task('GPU backend', { partOf: cherimoyaId });    // primitives
-//   await life.find({ tag: 'school/CS 374', open: true });
-//   await life.eat('chicken bowl', { kcal: 600, protein: 45 });
+//   await life.task('HW 12', '2026-12-08T21:00', { tags: ['school/CS 374'] });
+//   await life.event('Gym', '2026-12-08T17:00', '2026-12-08T18:00', { rrule: 'FREQ=WEEKLY;BYDAY=MO,WE,FR' });
+//   await life.info('Legs routine', '- Leg press 3x10', { tags: ['gym'] });
 export class Life {
-  constructor({ url = '', token } = {}) {
-    this.url = url.replace(/\/$/, '');
-    this.token = token;
-  }
+  constructor({ url = '', token } = {}) { this.url = url.replace(/\/$/, ''); this.token = token; }
   async req(path, { method = 'GET', body, query } = {}) {
-    const qs = query ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])) : '';
+    const qs = query ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)])) : '';
     const r = await fetch(`${this.url}/api/${path}${qs}`, {
       method,
       headers: { 'content-type': 'application/json', ...(this.token ? { authorization: `Bearer ${this.token}` } : { 'x-life': '1' }) },
@@ -22,49 +18,34 @@ export class Life {
     if (!r.ok) throw new Error(`${r.status}: ${data?.error || text}`);
     return data;
   }
-
-  // ---- entries ----
-  find(filter = {}) { return this.req('entries', { query: filter }); }           // {type, form, tag, status, from, to, q, open, limit}
-  get(id) { return this.req(`entries/${id}`); }                                    // includes links
-  create(entry) { return this.req('entries', { method: 'POST', body: entry }); }    // {type, form, title, date, minutes, rrule, notes, tags, data, links:[{type,to}]}
-  createMany(entries) { return this.req('entries', { method: 'POST', body: entries }); }
-  update(id, patch) { return this.req(`entries/${id}`, { method: 'PATCH', body: patch }); }
-  remove(id, { cascadeBefore = false } = {}) { return this.req(`entries/${id}`, { method: 'DELETE', query: cascadeBefore ? { cascade: 'before' } : undefined }); }
-  done(id, { on, undo } = {}) { return this.req(`entries/${id}/done`, { method: 'POST', body: { on, undo } }); }
-  skip(id, on) { return this.update(id, { occ: { [on]: { skip: true } } }); }      // one occurrence of a recurring event
-
-  // ---- primitives with sensible defaults ----
-  task(title, o = {}) { return this.create(prim('task', title, o)); }
-  event(title, start, o = {}) { return this.create(prim('event', title, { ...o, date: start })); }
-  thing(title, o = {}) { return this.create(prim('thing', title, o)); }
-  log(title, o = {}) { return this.create(prim('log', title, o)); }
-
-  // ---- the quick-add language ----
-  add(text, { form, dryRun } = {}) { return this.req('quick', { method: 'POST', body: { text, form, dry_run: dryRun } }); }
-
-  // ---- relations, tags ----
-  link(from, to, type = 'about', offsetMin) { return this.req('links', { method: 'POST', body: { from, to, type, offset_min: offsetMin } }); }
-  unlink(linkId) { return this.req(`links/${linkId}`, { method: 'DELETE' }); }
-  links(entryId) { return this.req('links', { query: { entry: entryId } }); }
+  // ---- items ----
+  find(filter = {}) { return this.req('items', { query: filter }); }       // {kind, tag, q, from, to, open, done, due:'overdue', has, where, sort, limit}
+  get(id) { return this.req(`items/${id}`); }                                // with rels spelled out
+  create(item) { return this.req('items', { method: 'POST', body: item }); } // or an array
+  update(id, patch) { return this.req(`items/${id}`, { method: 'PATCH', body: patch }); }
+  remove(id) { return this.req(`items/${id}`, { method: 'DELETE' }); }
+  done(ref, { undo = false, on } = {}) { return this.req(`items/${ref}/done`, { method: 'POST', body: { undo, on } }); } // ref: id or id@YYYY-MM-DD
+  skip(id, on) { return this.update(id, { occ: { [on]: { skip: true } } }); }
+  // ---- the three primitives ----
+  task(title, due, o = {}) { return this.create({ ...o, kind: 'task', title, due }); }
+  event(title, start, end, o = {}) { return this.create({ ...o, kind: 'event', title, start, end }); }
+  info(title, body, o = {}) { return this.create({ ...o, kind: 'info', title, body }); }
+  // ---- relations: before | during | after (task -> event), requires (task -> task), with | for (-> info) ----
+  relate(from, to, type, occ) { return this.req('rels', { method: 'POST', body: { from, to, type, occ } }); }
+  unrelate(id) { return this.req(`rels/${id}`, { method: 'DELETE' }); }
+  rels(itemId) { return this.req('rels', { query: { item: itemId } }); }
+  // ---- calendar ----
+  range(from, to, filter = {}) { return this.req('range', { query: { from, to, ...filter } }); }
+  day(date) { return this.req(`day${date ? '/' + date : ''}`); }
+  // ---- tags, views, widgets, settings ----
   tags() { return this.req('tags'); }
   setTag(path, config) { return this.req(`tags/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'PUT', body: config }); }
   renameTag(from, to) { return this.req('tags/rename', { method: 'POST', body: { from, to } }); }
-
-  // ---- views ----
-  day(date) { return this.req(`day${date ? '/' + date : ''}`); }
-  calories(date) { return this.req(`calories${date ? '/' + date : ''}`); }
-  eat(title, { kcal, protein, carbs, fat, meal, servings, date, notes } = {}) { return this.req('food', { method: 'POST', body: { title, kcal, protein, carbs, fat, meal, servings, date, notes } }); }
-  forms() { return this.req('forms'); }
+  views() { return this.req('views'); }
+  widgets() { return this.req('widgets'); }
+  saveWidget(w) { return w.id ? this.req(`widgets/${w.id}`, { method: 'PUT', body: w }) : this.req('widgets', { method: 'POST', body: w }); }
   all() { return this.req('all'); }
   settings() { return this.req('settings'); }
   setSetting(key, value) { return this.req(`settings/${encodeURIComponent(key)}`, { method: 'PUT', body: value }); }
-}
-
-function prim(type, title, { form, date, due, minutes, rrule, notes, tags, data, partOf, before, about, status } = {}) {
-  const links = [];
-  if (partOf) links.push({ type: 'part-of', to: partOf });
-  if (before) links.push({ type: 'before', to: before });
-  if (about) links.push({ type: 'about', to: about });
-  return { type, form, title, status, date: date || due, minutes, rrule, notes, tags, data, links };
 }
 export default Life;

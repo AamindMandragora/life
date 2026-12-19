@@ -1,82 +1,99 @@
-// Life: one Worker serving the PWA (static assets), the JSON API, the ICS feed, MCP and the push cron.
+// Life: one Worker serving the app (static assets), the JSON API, the ICS feed, MCP and push reminders.
 import { buildFeed } from './feed.js';
 import { sendPush, vapidPublicKey } from './push.js';
 import { computeReminders } from './reminders.js';
-import { utcToLocal } from '../public/model.js';
+import { utcToLocal } from '../public/core.js';
 import { handleMcp } from './mcp.js';
 import { handleApi, json } from './api.js';
-import { syncCanvas } from './canvas.js';
-import { warmTransit } from './transit.js';
-import * as db from './db.js';
-import { apiUser, pushUser, pathUser, handleAuth, OWNER } from './auth.js';
+import * as db from './store.js';
+import { apiUser, pathUser, handleAuth } from './auth.js';
+import { handleJoin } from './social.js';
 
 // Cron (every 5 min): push reminders that came due since the last run, for every user with a device.
 async function runReminders(env, uid) {
-  const all = await db.loadAll(env, uid);
-  const s = all.settings;
+  const s = await db.getSettings(env, uid);
   const subs = s.push_subs || [];
   const nowMs = Date.now();
   const last = Math.max(s.push_last || 0, nowMs - 30 * 60000);
   await db.putSetting(env, uid, 'push_last', nowMs);
   if (!subs.length) return;
+  const all = await db.loadAll(env, uid);
   const tz = s.tz || 'America/Chicago';
   const due = computeReminders(all, utcToLocal(last, tz), utcToLocal(nowMs, tz));
-  if (!due.length) return;
   const dead = new Set();
+  const statuses = [];
   for (const r of due) for (const sub of subs) {
-    const status = await sendPush(sub, r, env).catch(() => 0);
-    if (status === 404 || status === 410) dead.add(sub.endpoint);
+    const status = await sendPush(sub, r, env).catch((e) => String(e?.message || e));
+    statuses.push(status);
+    if (GONE.has(status)) dead.add(sub.endpoint);
   }
   if (dead.size) await db.putSetting(env, uid, 'push_subs', subs.filter((x) => !dead.has(x.endpoint)));
+  if (due.length) await db.putSetting(env, uid, 'push_log', { at: new Date(nowMs).toISOString(), sent: due.map((r) => r.title).slice(0, 10), statuses, removed: dead.size });
 }
-async function cron(env, scheduledTime) {
+// 404/410: the subscription is gone. 401/403: it was made with another VAPID key and will never work again.
+const GONE = new Set([401, 403, 404, 410]);
+const why = (st) => (st === 201 || st === 200 ? 'delivered' : GONE.has(st) ? 'this device needs to turn notifications on again' : typeof st === 'number' ? 'push service answered ' + st : st);
+async function cron(env) {
   const { results } = await env.DB.prepare("SELECT DISTINCT user_id FROM settings WHERE key='push_subs'").all();
-  const users = new Set([OWNER, ...results.map((r) => r.user_id)]);
-  for (const uid of users) await runReminders(env, uid).catch((e) => console.log('reminders', uid, e));
-  if (env.CANVAS_ICS && new Date(scheduledTime || Date.now()).getUTCMinutes() < 5) {
-    await syncCanvas(env, OWNER, await db.getSettings(env, OWNER)).catch((e) => console.log('canvas', e));
-  }
-  await warmTransit(env, OWNER).catch((e) => console.log('transit', e.message));
+  for (const r of results) await runReminders(env, r.user_id).catch((e) => console.log('reminders', r.user_id, e));
 }
 
-// Endpoints handled before the main API: external calendar proxy, web push, Canvas sync.
-async function shared(req, env, url, uid, res, id) {
-  const m = req.method;
-  if (res === 'ics' && m === 'GET') {
-    const cals = (await db.getSettings(env, uid)).calendars || [];
-    const cal = cals[Number(url.searchParams.get('i'))];
-    if (!cal) return json({ error: 'no such calendar' }, 404);
-    const r = await fetch(cal.url.trim().replace(/^webcal:/i, 'https:'), { cf: { cacheTtl: 600, cacheEverything: true } });
-    if (!r.ok) return json({ error: `fetch failed: ${r.status}` }, 502);
-    return new Response(r.body, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
+async function push(req, env, uid, id, url) {
+  if (!env.VAPID_JWK) return json({ error: 'Push is not set up on the server (VAPID_JWK secret missing)' }, 503);
+  if (id === 'key') return json({ key: vapidPublicKey(JSON.parse(env.VAPID_JWK)) });
+  if (id === 'subscribe' && req.method === 'POST') {
+    const sub = await req.json();
+    const subs = ((await db.getSettings(env, uid)).push_subs || []).filter((x) => x.endpoint !== sub.endpoint);
+    if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) return json({ error: 'Not a push subscription' }, 400);
+    subs.push({ endpoint: sub.endpoint, keys: sub.keys, ua: String(req.headers.get('x-device') || '').slice(0, 60), added: new Date().toISOString() });
+    await db.putSetting(env, uid, 'push_subs', subs);
+    return json({ ok: true, devices: subs.length });
   }
-  if (res === 'push') {
-    if (id === 'key') return json({ key: vapidPublicKey(JSON.parse(env.VAPID_JWK)) });
-    if (id === 'subscribe' && m === 'POST') {
-      const sub = await req.json();
-      const subs = ((await db.getSettings(env, uid)).push_subs || []).filter((x) => x.endpoint !== sub.endpoint);
-      subs.push({ endpoint: sub.endpoint, keys: sub.keys, added: new Date().toISOString() });
-      await db.putSetting(env, uid, 'push_subs', subs);
-      return json({ ok: true, devices: subs.length });
-    }
-    if (id === 'test' && m === 'POST') {
-      const subs = (await db.getSettings(env, uid)).push_subs || [];
-      const results = await Promise.all(subs.map((s) => sendPush(s, { title: 'Life notifications work', body: 'Prep reminders, work sessions and deadlines will show up like this.', url: '/#/' }, env).catch((e) => String(e))));
-      return json({ devices: subs.length, results });
-    }
+  if (id === 'test' && req.method === 'POST') {
+    const subs = (await db.getSettings(env, uid)).push_subs || [];
+    const results = await Promise.all(subs.map(async (s) => {
+      const status = await sendPush(s, { title: 'Life notifications work', body: 'Events and due tasks will show up like this.', url: '/#/' }, env).catch((e) => String(e?.message || e));
+      return { device: s.ua || new URL(s.endpoint).hostname, status, result: why(status), gone: GONE.has(status), endpoint: s.endpoint };
+    }));
+    const dead = new Set(results.filter((r) => r.gone).map((r) => r.endpoint));
+    if (dead.size) await db.putSetting(env, uid, 'push_subs', subs.filter((x) => !dead.has(x.endpoint)));
+    return json({ devices: subs.length, delivered: results.filter((r) => r.result === 'delivered').length, results: results.map(({ endpoint, ...r }) => r) });
   }
-  if (res === 'canvas-sync' && m === 'POST') {
-    if (uid !== OWNER) return json({ error: 'Canvas sync is only set up for the owner' }, 403);
-    return json(await syncCanvas(env, uid, await db.getSettings(env, uid)));
+  if (id === 'status') {
+    const s = await db.getSettings(env, uid);
+    const ep = url.searchParams.get('endpoint');
+    return json({ devices: (s.push_subs || []).length, this_device: ep ? (s.push_subs || []).some((x) => x.endpoint === ep) : null, last: s.push_log || null, configured: !!env.VAPID_JWK });
   }
-  return null;
+  return json({ error: 'not found' }, 404);
 }
 
+// Bearer-token API is callable from any origin (widgets, scripts); cookies are never sent cross-origin with "*".
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-life', 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS', 'access-control-max-age': '86400' };
+function withCors(r) {
+  const h = new Headers(r.headers);
+  for (const [k, v] of Object.entries(CORS)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
+}
 const errJson = (e) => json({ error: String(e?.message || e) }, e?.status || 500);
+
+async function api(req, env, url) {
+  try {
+    const parts = url.pathname.split('/').filter(Boolean).slice(1);
+    if (!parts.length) return await handleApi(req, env, url, null);
+    if (parts[0] === 'join') return await handleJoin(req, env, url);
+    const who = await apiUser(req, env);
+    if (!who) return json({ error: 'unauthorized' }, 401);
+    if (parts[0] === 'push') return await push(req, env, who.uid, parts[1], url);
+    return await handleApi(req, env, url, who.uid);
+  } catch (e) {
+    if (!e?.status) console.log('api error', e?.stack || e);
+    return errJson(e);
+  }
+}
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cron(env, event.scheduledTime));
+    ctx.waitUntil(cron(env));
   },
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -85,8 +102,15 @@ export default {
       if (p.startsWith('/cal/')) {
         const uid = await pathUser(env, p.slice(5).replace(/\.ics$/, ''), env.FEED_TOKEN, 'feed');
         if (!uid) return new Response('not found', { status: 404 });
-        const body = buildFeed(await db.loadAll(env, uid));
-        return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' } });
+        const all = await db.loadAll(env, uid);
+        return new Response(buildFeed(all), { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-cache' } });
+      }
+      if (p === '/mcp') {
+        // Standard clients: Authorization: Bearer <api or mcp token>.
+        const tok = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+        const uid = req.method === 'OPTIONS' ? 'none' : (await pathUser(env, tok, env.MCP_TOKEN, 'mcp')) || (await pathUser(env, tok, env.APP_TOKEN, 'api'));
+        if (!uid) return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer', 'access-control-allow-origin': '*' } });
+        return handleMcp(req, env, uid);
       }
       if (p.startsWith('/mcp/')) {
         // Remote MCP endpoint; the secret lives in the path so it works as a URL-only connector.
@@ -95,19 +119,9 @@ export default {
         return handleMcp(req, env, uid);
       }
       if (p.startsWith('/auth/')) return handleAuth(req, env, url);
-      if (p.startsWith('/api/pushcal/') && req.method === 'POST') {
-        // Calendars Life can't read directly (e.g. org Google calendars) get pushed here by an Apps Script.
-        const uid = await pushUser(req, env);
-        if (!uid) return json({ error: 'unauthorized' }, 401);
-        const name = decodeURIComponent(p.slice('/api/pushcal/'.length)).slice(0, 60);
-        const { events = [] } = await req.json();
-        const clean = events.slice(0, 1500).map((e) => ({ title: String(e.title || '(busy)').slice(0, 200), start: String(e.start || ''), end: e.end ? String(e.end) : null, allDay: !!e.allDay, location: e.location ? String(e.location).slice(0, 200) : null })).filter((e) => /^\d{4}-\d{2}-\d{2}/.test(e.start));
-        await db.putSetting(env, uid, 'pushcal:' + name, { updated: new Date().toISOString(), events: clean });
-        return json({ ok: true, events: clean.length });
-      }
       if (p === '/api' || p.startsWith('/api/')) {
         if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-        return withCors(await api(req, env, url, p));
+        return withCors(await api(req, env, url));
       }
     } catch (e) {
       return errJson(e);
@@ -115,26 +129,3 @@ export default {
     return env.ASSETS.fetch(req);
   },
 };
-
-// Bearer-token API is callable from any origin (the SDK); cookies are never sent cross-origin with "*".
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-life', 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS', 'access-control-max-age': '86400' };
-function withCors(r) {
-  const h = new Headers(r.headers);
-  for (const [k, v] of Object.entries(CORS)) h.set(k, v);
-  return new Response(r.body, { status: r.status, headers: h });
-}
-async function api(req, env, url, p) {
-  try {
-    const parts = p.split('/').filter(Boolean).slice(1); // after /api
-    if (parts[0] === 'v2') parts.shift(); // old /api/v2 paths keep working
-    if (!parts.length) return await handleApi(req, env, url, null);
-    const who = await apiUser(req, env);
-    if (!who) return json({ error: 'unauthorized' }, 401);
-    const [res, id] = parts;
-    const sh = await shared(req, env, url, who.uid, res, id);
-    if (sh) return sh;
-    return await handleApi(req, env, url, who.uid);
-  } catch (e) {
-    return errJson(e);
-  }
-}

@@ -1,6 +1,8 @@
 node_modules
 .wrangler
 .dev.vars
+.staging.vars
+.staging-secrets.json
 .secrets
 .mcp-token
 apps-script/

@@ -1,0 +1,242 @@
+// Today, tag pages, item pages, settings, sign-in.
+import { S, $, $$, esc, toast, api, patchItem, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagLabel, tagCfg, allTags, fieldDefs, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE } from '/ui.js';
+import { occurrences, matches } from '/core.js';
+import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
+import { friendsPanel } from '/together.js';
+import { enable, test, status } from '/notify.js';
+
+const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+async function pushState() {
+  const el = document.getElementById('push-state');
+  if (!el) return;
+  const s = await status().catch(() => null);
+  if (!s) { el.textContent = ''; return; }
+  const lines = [];
+  if (s.blocker) lines.push(s.blocker);
+  else if (s.permission !== 'granted') lines.push('Off on this device.');
+  else if (s.subscribed && s.server?.this_device) lines.push('On for this device.');
+  else lines.push('Allowed, but not connected yet: tap "Turn on for this device".');
+  if (s.server) lines.push(`${s.server.devices} device${s.server.devices === 1 ? '' : 's'} on in total.`);
+  if (s.server?.last) lines.push(`Last reminder ${ago(s.server.last.at)}: ${s.server.last.sent.join(', ')}.`);
+  if (s.server && !s.server.configured) lines.push('The server has no push key set up.');
+  el.textContent = lines.join(' ');
+}
+
+const evRow = (o) => `<div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="bar" style="--c:${itemColor(o.x)}"></span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}</span>${hangs(o)}</div>`;
+function hangs(o) {
+  const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([, t]) => t);
+  return ts.length ? `<span class="hangs">${ts.map(([t, x]) => `<span class="hang ${x.done_at ? 'done' : ''}" title="${t}">${t === 'before' ? '↤' : t === 'after' ? '↦' : '•'} ${esc(x.title)}</span>`).join('')}</span>` : '';
+}
+const taskRow = (x, opts = {}) => {
+  const bl = blockedBy(x);
+  return `<div class="trow ${x.done_at ? 'done' : ''}" data-ref="${opts.ref || x.id}"><button class="cb ${(opts.done ?? x.done_at) ? 'on' : ''}" data-act="done" data-ref="${opts.ref || x.id}"></button><span class="dot" style="--c:${itemColor(x)}"></span>
+  <span class="grow">${esc(x.title)}${bl.length ? ` <span class="lock small">⧗ ${esc(bl[0].title)}</span>` : ''}</span><span class="small ${opts.warn ? 'warn' : 'muted'}">${esc(opts.when ?? fmtWhen(x.due))}</span></div>`;
+};
+
+// ---------- Today ----------
+export function homePage(root) {
+  const t = today();
+  const occs = occurrences(S.items, t, addDay(t, 1));
+  const evs = occs.filter((o) => o.x.kind === 'event' && o.start.slice(0, 10) <= t);
+  const tomorrow = occs.filter((o) => o.x.kind === 'event' && o.start.slice(0, 10) === addDay(t, 1));
+  const dueToday = occs.filter((o) => o.x.kind === 'task' && o.start.slice(0, 10) === t);
+  const overdue = S.items.filter((x) => matches(x, { kind: 'task', due: 'overdue' }, t)).sort((a, b) => a.due.localeCompare(b.due));
+  const soon = S.items.filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due.slice(0, 10) > t && x.due.slice(0, 10) <= addDay(t, 7)).sort((a, b) => a.due.localeCompare(b.due));
+  const now = nowLocal();
+  const next = evs.find((o) => !o.allDay && o.end > now);
+  const ws = widgetsFor('home');
+  root.innerHTML = `<div class="page">
+    <div class="ph"><div><div class="eyebrow">${esc(fmtDay(t, { long: true }))}</div><h1>Today</h1></div></div>
+    ${next ? `<p class="lede">${next.start <= now ? 'Now' : 'Next'}: <b>${esc(next.x.title)}</b> <span class="muted">${next.start <= now ? 'until ' + fmtTime(next.end.slice(11)) : 'at ' + fmtTime(next.start.slice(11))}</span></p>` : ''}
+    <div class="cols2">
+      <section class="panel"><h2>Schedule</h2>${evs.map(evRow).join('') || '<p class="muted">Nothing scheduled.</p>'}
+        ${tomorrow.length ? `<h3 class="sub">Tomorrow</h3>${tomorrow.map(evRow).join('')}` : ''}
+        <button class="btn sm ghost" data-act="new" data-kind="event" data-start="${t}">+ Event</button></section>
+      <section class="panel"><h2>To do</h2>
+        ${overdue.length ? `<h3 class="sub warn">Overdue</h3>${overdue.map((x) => taskRow(x, { warn: true, when: fmtDay(x.due.slice(0, 10)) })).join('')}` : ''}
+        <h3 class="sub">Due today</h3>${dueToday.map((o) => taskRow(o.x, { ref: o.ref, done: o.done, when: isTimed(o.start) ? fmtTime(o.start.slice(11)) : '' })).join('') || '<p class="muted small">Nothing due today.</p>'}
+        ${soon.length ? `<h3 class="sub">Next 7 days</h3>${soon.map((x) => taskRow(x)).join('')}` : ''}
+        <button class="btn sm ghost" data-act="new" data-kind="task" data-due="${t}">+ Task</button></section>
+    </div>
+    ${ws.length ? `<div class="widgets">${ws.map(widgetFrame).join('')}</div>` : ''}
+  </div>`;
+  mountWidgets(root);
+}
+
+// ---------- tag page: the top tag, with a section per subtag ----------
+export function tagPage(root, path) {
+  const top = tagTop(path);
+  const cfg = tagCfg(top);
+  const t = today();
+  const mine = S.items.filter((x) => hasTag(x, top));
+  const subs = [...new Set(mine.flatMap((x) => x.tags.filter((tg) => tagTop(tg) === top && tg !== top).map((tg) => tg.split('/').slice(0, 2).join('/'))))].sort();
+  const sectionOf = (x) => { const tg = x.tags.find((g) => g.startsWith(top + '/')); return tg ? tg.split('/').slice(0, 2).join('/') : top; };
+  const section = (p, label) => {
+    const xs = mine.filter((x) => sectionOf(x) === p);
+    const occ = occurrences(xs.filter((x) => x.kind === 'event'), t, addDay(t, 13)).slice(0, 8);
+    const tasks = xs.filter((x) => x.kind === 'task' && (!x.done_at || x.rrule)).sort((a, b) => a.due.localeCompare(b.due));
+    const infos = xs.filter((x) => x.kind === 'info').sort((a, b) => a.title.localeCompare(b.title));
+    const done = xs.filter((x) => x.kind === 'task' && x.done_at && !x.rrule).length;
+    if (!xs.length && p !== top) return '';
+    return `<section class="tsec" id="sec-${esc(p)}"><div class="tsec-h"><h2>${esc(label)}</h2><span class="muted small">${tasks.length} open${done ? ` · ${done} done` : ''}</span><span class="grow"></span>
+      <button class="btn sm ghost" data-act="new" data-kind="task" data-tag="${esc(p)}">+ Task</button><button class="btn sm ghost" data-act="new" data-kind="event" data-tag="${esc(p)}">+ Event</button><button class="btn sm ghost" data-act="new" data-kind="info" data-tag="${esc(p)}">+ Info</button></div>
+      <div class="tsec-b">
+        ${infos.length ? `<div class="infos">${infos.map((x) => `<a class="icard" href="#/i/${x.id}" style="--c:${itemColor(x)}"><b>${esc(x.title)}</b><span class="muted small clip2">${esc((x.body || '').replace(/[#*_\[\]]/g, '').slice(0, 140))}</span>${relsIn(x.id).length ? `<span class="small muted">${relsIn(x.id).length} linked</span>` : ''}</a>`).join('')}</div>` : ''}
+        ${tasks.length ? `<div class="list">${tasks.map((x) => taskRow(x, { warn: !x.rrule && x.due.slice(0, 10) < t, when: x.rrule ? repeatText(x) : fmtWhen(x.due) })).join('')}</div>` : ''}
+        ${occ.length ? `<h3 class="sub">Coming up</h3><div class="list">${occ.map((o) => `<div class="trow ev" data-ref="${o.ref}"><span class="when">${esc(fmtDay(o.start.slice(0, 10)))}</span><span class="bar" style="--c:${itemColor(o.x)}"></span><span class="grow">${esc(o.x.title)}</span><span class="muted small">${o.allDay ? '' : fmtTime(o.start.slice(11))}</span></div>`).join('')}</div>` : ''}
+        ${!xs.length ? '<p class="muted">Nothing here yet.</p>' : ''}
+      </div></section>`;
+  };
+  const ws = widgetsFor('tag:' + top);
+  root.innerHTML = `<div class="page">
+    <div class="ph"><span class="swatch" style="--c:${tagColor(top)}"></span><h1>${esc(cfg.label || top)}</h1><span class="grow"></span>
+      <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
+    ${subs.length ? `<nav class="subnav">${subs.map((s) => `<a href="#sec-${esc(s)}" data-act="jump" data-sec="sec-${esc(s)}">${esc(s.split('/')[1])}</a>`).join('')}</nav>` : ''}
+    ${ws.length ? `<div class="widgets">${ws.map(widgetFrame).join('')}</div>` : ''}
+    ${section(top, subs.length ? 'General' : 'Everything')}
+    ${subs.map((s) => section(s, s.split('/')[1])).join('')}
+  </div>`;
+  mountWidgets(root);
+}
+
+// Page settings: label, color, and typed fields that items under this tag get.
+export function tagSettings(top) {
+  const d = $('#sheet');
+  const cfg = { ...tagCfg(top) };
+  const fields = cfg.fields || [];
+  const types = ['text', 'number', 'date', 'select', 'check', 'url'];
+  d.innerHTML = `<form class="sheet" id="tag-form"><div class="sh-top"><b>Page: ${esc(top)}</b><span class="grow"></span><button type="button" class="x big" data-close>×</button></div>
+    <div class="frow"><label>Name</label><div class="fin"><input id="tg-label" value="${esc(cfg.label || '')}" placeholder="${esc(top)}"></div></div>
+    <div class="frow"><label>Color</label><div class="fin wrap">${PALETTE.map((c) => `<label class="sw"><input type="radio" name="tg-color" value="${c}" ${tagColor(top) === c ? 'checked' : ''}><span style="--c:${c}"></span></label>`).join('')}</div></div>
+    <div class="frow"><label>Sharing</label><div class="fin"><label class="inline"><input type="checkbox" id="tg-private" ${cfg.private ? 'checked' : ''}> Private: friends can't see this page or its items</label></div></div>
+    <div class="frow"><label>Order</label><div class="fin"><input type="number" id="tg-order" class="num" value="${esc(cfg.order ?? '')}" placeholder="50"></div></div>
+    <div class="frow col"><label>Fields for items tagged ${esc(top)}</label><div id="tg-fields">${fields.map((f, i) => fieldRow(f, i, types)).join('')}</div><button type="button" class="btn sm ghost" id="tg-addf">+ Field</button></div>
+    <div class="frow"><label>Rename</label><div class="fin"><input id="tg-rename" placeholder="new tag name"></div></div>
+    <div class="sh-foot"><span class="grow"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`;
+  if (!d.open) d.showModal();
+  d.onclick = (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); const rm = e.target.closest('[data-rmf]'); if (rm) rm.closest('.fdef').remove(); };
+  $('#tg-addf').onclick = () => $('#tg-fields').insertAdjacentHTML('beforeend', fieldRow({ key: '', type: 'text' }, Date.now(), types));
+  $('#tag-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const fs = $$('.fdef', d).map((r) => ({ key: r.querySelector('[name=k]').value.trim(), label: r.querySelector('[name=l]').value.trim() || undefined, type: r.querySelector('[name=t]').value, options: r.querySelector('[name=o]').value.split(',').map((s) => s.trim()).filter(Boolean) })).filter((f) => f.key).map((f) => (f.options.length ? f : { ...f, options: undefined }));
+    const next = { ...cfg, label: $('#tg-label').value.trim() || undefined, color: d.querySelector('[name=tg-color]:checked')?.value, order: $('#tg-order').value === '' ? undefined : Number($('#tg-order').value), fields: fs, private: $('#tg-private').checked || undefined };
+    try {
+      await saveTag(top, next);
+      const rn = $('#tg-rename').value.trim();
+      if (rn && rn !== top) { await api('tags/rename', { method: 'POST', body: { from: top, to: rn } }); location.hash = '#/t/' + encodeURIComponent(rn); window.dispatchEvent(new Event('life:reload')); }
+      d.close();
+      window.dispatchEvent(new Event('life:changed'));
+    } catch (err) { toast(err.message); }
+  };
+}
+const fieldRow = (f, i, types) => `<div class="fdef"><input name="k" placeholder="key" value="${esc(f.key)}"><input name="l" placeholder="label" value="${esc(f.label || '')}"><select name="t">${types.map((t) => `<option ${f.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select><input name="o" placeholder="options (select): a, b, c" value="${esc((f.options || []).join(', '))}"><button type="button" class="x" data-rmf>×</button></div>`;
+
+// ---------- an item's own page ----------
+export function itemPage(root, id) {
+  const x = S.byId.get(id);
+  if (!x) { root.innerHTML = '<div class="page"><p class="muted">That item is gone.</p></div>'; return; }
+  const outs = relsOut(x.id), ins = relsIn(x.id);
+  const relList = (rs, dir) => {
+    const by = new Map();
+    for (const r of rs) {
+      const o = S.byId.get(dir === 'out' ? r.to_id : r.from_id);
+      if (!o) continue;
+      const word = dir === 'out' ? REL[r.type]?.reads || r.type : REL[r.type]?.inverse || r.type;
+      (by.get(word) || by.set(word, []).get(word)).push([o, r]);
+    }
+    return [...by].map(([w, list]) => `<h3 class="sub">${esc(w[0].toUpperCase() + w.slice(1))}</h3>${list.map(([o, r]) => o.kind === 'task' ? taskRow(o, { when: (r.to_occ ? fmtDay(r.to_occ) + ' · ' : '') + (o.rrule ? repeatText(o) : fmtWhen(o.due)) }) : `<div class="trow" data-ref="${o.id}"><span class="k-dot k-${o.kind}"></span><span class="grow">${esc(o.title)}</span><span class="muted small">${esc(o.kind === 'event' ? (o.rrule ? repeatText(o) : fmtSpan(o)) : kindLabel[o.kind])}${r.to_occ ? ' · ' + esc(fmtDay(r.to_occ)) : ''}</span></div>`).join('')}`).join('');
+  };
+  const fields = Object.entries(x.fields || {});
+  const upcoming = x.rrule ? occurrences([x], today(), addDay(today(), 60)).slice(0, 6) : [];
+  root.innerHTML = `<div class="page narrow">
+    <div class="ph"><span class="kind-pill k-${x.kind}">${kindLabel[x.kind]}</span><span class="grow"></span><button class="btn sm" data-act="edit" data-ref="${x.id}">Edit</button></div>
+    <h1 class="ititle ${x.done_at && x.kind === 'task' ? 'done' : ''}">${x.kind === 'task' && !x.rrule ? `<button class="cb big ${x.done_at ? 'on' : ''}" data-act="done" data-ref="${x.id}"></button>` : ''}${esc(x.title)}</h1>
+    <p class="meta">${x.kind !== 'info' ? esc(x.kind === 'event' ? fmtSpan(x) : 'Due ' + fmtWhen(x.due)) : ''}${x.rrule ? ' · ' + esc(repeatText(x)) : ''} ${x.tags.map((t) => `<a class="tag" href="#/t/${encodeURIComponent(tagTop(t))}" style="--c:${tagColor(t)}">${esc(t)}</a>`).join('')}</p>
+    ${fields.length ? `<dl class="fields">${fields.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${/^https?:/.test(String(v)) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v === true ? '✓' : v)}</dd>`).join('')}</dl>` : ''}
+    ${x.body ? `<div class="md">${md(x.body)}</div>` : ''}
+    ${upcoming.length ? `<h3 class="sub">Next times</h3><div class="list">${upcoming.map((o) => `<div class="trow" data-ref="${o.ref}"><span class="grow">${esc(fmtDay(o.start.slice(0, 10)))}</span><span class="muted small">${o.allDay ? '' : fmtTime(o.start.slice(11))}${o.done ? ' · done' : ''}</span></div>`).join('')}</div>` : ''}
+    <div class="relcols">${relList(outs, 'out')}${relList(ins, 'in')}</div>
+    <div class="row-btns">${x.kind === 'info' ? `<button class="btn sm ghost" data-act="new" data-kind="task" data-for="${x.id}">+ Task for this</button><button class="btn sm ghost" data-act="new" data-kind="event" data-for="${x.id}">+ Event for this</button>` : ''}
+      ${x.kind === 'event' ? `<button class="btn sm ghost" data-act="new" data-kind="task" data-before="${x.id}">+ Prep task</button>` : ''}</div>
+  </div>`;
+}
+
+// ---------- settings ----------
+export async function settingsPage(root) {
+  const s = S.settings;
+  const tokens = await api('tokens').catch(() => []);
+  const providers = await fetch('/auth/providers').then((r) => r.json()).then((d) => d.providers || []).catch(() => []);
+  root.innerHTML = `<div class="page narrow"><div class="ph"><h1>Settings</h1></div>
+    <section class="panel"><h2>Calendar</h2>
+      <div class="frow"><label>Week starts</label><div class="fin"><select data-set="week_start"><option value="0" ${Number(s.week_start ?? 0) === 0 ? 'selected' : ''}>Sunday</option><option value="1" ${Number(s.week_start) === 1 ? 'selected' : ''}>Monday</option></select></div></div>
+      <div class="frow"><label>Clock</label><div class="fin"><select data-set="clock"><option value="12">12-hour</option><option value="24" ${s.clock === '24' ? 'selected' : ''}>24-hour</option></select></div></div>
+      <div class="frow"><label>Time zone</label><div class="fin"><input data-set="tz" value="${esc(s.tz || Intl.DateTimeFormat().resolvedOptions().timeZone)}"></div></div>
+      <div class="frow"><label>Done tasks</label><div class="fin"><label class="inline"><input type="checkbox" data-set="hide_done" ${s.hide_done ? 'checked' : ''}> Hide on the calendar</label></div></div>
+    </section>
+    <section class="panel"><h2>Notifications</h2><p class="muted small">Events remind 10 minutes ahead (set a <code>remind</code> field in minutes, or <code>none</code>). Tasks remind at their due time, or 9am when they have no time.</p>
+      <p class="small" id="push-state">Checking this device…</p>
+      <button class="btn sm" data-act="push">Turn on for this device</button> <button class="btn sm ghost" data-act="pushtest">Send a test</button></section>
+    <section class="panel"><h2>API, widgets and calendar feed</h2>
+      <p class="muted small">Everything in the app goes through the same API. Docs: <a href="/api.md" target="_blank">/api.md</a> · SDK: <code>/sdk.js</code>.</p>
+      <div class="list">${tokens.map((t) => `<div class="trow"><span class="grow">${esc(t.label || t.scope)} <span class="muted small">${esc(t.scope)} · made ${esc(t.created_at.slice(0, 10))}${t.last_used ? ' · used ' + esc(t.last_used.slice(0, 10)) : ''}</span></span><button class="btn sm ghost danger" data-act="rmtoken" data-id="${t.id}">Revoke</button></div>`).join('')}</div>
+      <div class="row-btns"><button class="btn sm" data-act="token" data-scope="api">New API token</button><button class="btn sm" data-act="token" data-scope="feed">New calendar feed</button><button class="btn sm" data-act="token" data-scope="mcp">New MCP link</button></div>
+      <pre id="tok-out" class="tokout" hidden></pre></section>
+    <section class="panel"><h2>Data</h2><div class="row-btns"><a class="btn sm" href="#" data-act="export">Download a backup</a></div></section>
+    <section class="panel"><h2>You</h2>
+      <div class="frow"><label>Name</label><div class="fin"><input id="my-name" value="${esc(S.name || '')}" placeholder="What friends see"></div></div>
+      <div class="frow"><label>Handle</label><div class="fin"><span class="muted">@</span><input id="my-handle" value="${esc(S.handle || '')}" autocapitalize="off" spellcheck="false"><button class="btn sm" data-act="rename">Save</button></div></div></section>
+    ${friendsPanel()}
+    <section class="panel"><h2>Account</h2>
+      <div class="row-btns"><button class="btn sm" data-act="device">Sign in on another device</button>
+        ${providers.map((p) => `<button class="btn sm" data-act="linklogin" data-p="${p}">Use my ${p === 'github' ? 'GitHub' : 'Google'} login for this account</button>`).join('')}
+        <button class="btn sm ghost" data-act="logout">Sign out</button></div>
+      <pre id="dev-out" class="tokout" hidden></pre></section>
+  </div>`;
+  root.onchange = async (e) => {
+    const k = e.target.dataset.set;
+    if (!k) return;
+    const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    await saveSetting(k, k === 'week_start' ? Number(v) : v);
+    toast('Saved');
+  };
+  pushState();
+}
+
+export async function settingsAction(a, b) {
+  if (a === 'token') {
+    const r = await api('tokens', { method: 'POST', body: { scope: b.dataset.scope, label: { api: 'API token', feed: 'Calendar feed', mcp: 'MCP' }[b.dataset.scope] } });
+    const o = $('#tok-out'); o.hidden = false; o.textContent = r.url || r.token;
+    toast('Copy it now. It is shown once.');
+  } else if (a === 'rmtoken') { if (!confirm('Revoke this token?')) return; await api('tokens/' + b.dataset.id, { method: 'DELETE' }); window.dispatchEvent(new Event('life:changed')); }
+  else if (a === 'export') {
+    const data = await api('export');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    const l = document.createElement('a'); l.href = url; l.download = `life-${today()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } else if (a === 'rename') {
+    const name = $('#my-name').value.trim(), handle = $('#my-handle').value.trim();
+    if (!name) return toast('Your name cannot be empty');
+    const r = await api('me', { method: 'PUT', body: { name, handle } });
+    S.name = r.name; S.handle = r.handle; toast('Saved');
+    window.dispatchEvent(new Event('life:changed'));
+  } else if (a === 'device') {
+    // A fresh token as a sign-in link: open it on the other device (it is saved there and removed from the address).
+    const r = await api('tokens', { method: 'POST', body: { scope: 'api', label: 'Device sign-in' } });
+    const url = `${location.origin}/#/?token=${r.token}`;
+    const o = $('#dev-out'); o.hidden = false; o.textContent = url;
+    try { await navigator.clipboard.writeText(url); toast('Link copied. Open it on the other device, and keep it private.'); } catch { toast('Open this link on the other device, and keep it private.'); }
+  } else if (a === 'linklogin') {
+    const r = await api('login-link', { method: 'POST', body: {} });
+    location.href = `/auth/${b.dataset.p}?link=${r.code}`;
+  } else if (a === 'logout') { setToken(null); location.href = '/auth/logout'; }
+  else if (a === 'push') { await enable().catch((e) => toast('Could not turn on notifications: ' + e.message)); pushState(); }
+  else if (a === 'pushtest') { await test().catch((e) => toast(e.message)); pushState(); }
+}
+
+export async function loginPage(root) {
+  let providers = [];
+  try { providers = (await (await fetch('/auth/providers')).json()).providers || []; } catch {}
+  root.innerHTML = `<div class="login"><h1>Life</h1><p class="muted">Tasks, events and everything else, in one place.</p>
+    ${providers.map((p) => `<a class="btn wide" href="/auth/${p}">Continue with ${p === 'github' ? 'GitHub' : 'Google'}</a>`).join('')}
+    <form id="login-form"><input name="token" type="password" placeholder="Or paste an API token" autocomplete="current-password" aria-label="Token"><button class="btn wide ${providers.length ? 'ghost' : 'primary'}">Continue</button></form></div>`;
+  $('#login-form').onsubmit = (e) => { e.preventDefault(); setToken(new FormData(e.target).get('token').trim()); location.reload(); };
+}

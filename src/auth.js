@@ -2,7 +2,9 @@
 // - Env tokens keep their v1 meaning and map to the owner: APP_TOKEN (bearer), MCP_TOKEN (/mcp/<t>), FEED_TOKEN (/cal/<t>.ics), PUSH_TOKEN (/api/pushcal).
 // - Per-user tokens live hashed in the tokens table (scope api | feed | mcp).
 // - Optional OAuth sign-in (GitHub, Google) sets an HMAC-signed session cookie.
-import { DEFAULT_TAGS } from '../public/model.js';
+// - New accounts: SIGNUP=open lets anyone in; ALLOW is a comma list of GitHub logins / Google emails that may sign up.
+
+import { readInvite, useInvite, befriend } from './social.js';
 
 export const OWNER = 'owner';
 const enc = new TextEncoder();
@@ -95,7 +97,7 @@ const PROVIDERS = {
     owner: (env, p) => env.OWNER_GITHUB && p.login?.toLowerCase() === env.OWNER_GITHUB.toLowerCase(),
   },
   google: {
-    auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile',
+    auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', extra: { prompt: 'select_account' },
     id: (env) => env.GOOGLE_CLIENT_ID, secret: (env) => env.GOOGLE_CLIENT_SECRET,
     async profile(at) {
       const u = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${at}` } })).json();
@@ -106,6 +108,7 @@ const PROVIDERS = {
 };
 export const oauthProviders = (env) => Object.keys(PROVIDERS).filter((k) => PROVIDERS[k].id(env) && PROVIDERS[k].secret(env) && env.SESSION_SECRET);
 
+const allowed = (env, p) => String(env.ALLOW || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean).some((a) => a === String(p.login || '').toLowerCase() || (p.verified !== false && a === String(p.email || '').toLowerCase()));
 const redirect = (to, headers = {}) => new Response(null, { status: 302, headers: { location: to, ...headers } });
 const page = (msg, status = 400) => new Response(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px system-ui;padding:2rem;background:#f3efe7;color:#1f1c18"><p>${msg}</p><p><a href="/">Back to Life</a></p>`, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
 
@@ -118,12 +121,16 @@ export async function handleAuth(req, env, url) {
   const cb = `${url.origin}/auth/${name}/callback`;
   if (!step) {
     const state = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    const q = new URLSearchParams({ client_id: P.id(env), redirect_uri: cb, scope: P.scope, state, response_type: 'code' });
-    return redirect(`${P.auth}?${q}`, { 'set-cookie': `life_oauth=${state}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600` });
+    const q = new URLSearchParams({ client_id: P.id(env), redirect_uri: cb, scope: P.scope, state, response_type: 'code', ...(P.extra || {}) });
+    // ?link=<code> attaches this login to an existing account; ?invite=<code> signs up through a friend's invite.
+    const carry = ['link', 'invite'].map((k) => [k, url.searchParams.get(k)]).find(([, v]) => /^[0-9a-f]{32}$/.test(v || ''));
+    const val = carry ? `${state}.${carry[0]}.${carry[1]}` : state;
+    return redirect(`${P.auth}?${q}`, { 'set-cookie': `life_oauth=${val}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600` });
   }
   if (step !== 'callback') return page('Not found', 404);
   const state = url.searchParams.get('state');
-  if (!state || !safeEq(state, cookie(req, 'life_oauth') || '')) return page('Sign-in expired. Try again.');
+  const [cState, carryKind, carryCode] = (cookie(req, 'life_oauth') || '').split('.');
+  if (!state || !safeEq(state, cState || '')) return page('Sign-in expired. Try again.');
   const tr = await fetch(P.token, {
     method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: P.id(env), client_secret: P.secret(env), code: url.searchParams.get('code') || '', redirect_uri: cb, grant_type: 'authorization_code' }),
@@ -134,12 +141,19 @@ export async function handleAuth(req, env, url) {
   let row = await env.DB.prepare('SELECT user_id FROM identities WHERE provider=? AND subject=?').bind(name, prof.subject).first();
   let uid = row?.user_id;
   if (!uid) {
-    if (P.owner(env, prof)) uid = OWNER;
-    else if (env.SIGNUP === 'open') {
+    const inv = carryCode ? await readInvite(env, carryCode, carryKind === 'link' ? 'link' : 'friend') : null;
+    if (inv && carryKind === 'link') { uid = inv.user_id; await useInvite(env, carryCode, uid); }
+    else if (P.owner(env, prof)) uid = OWNER;
+    else if (inv) {
       uid = 'u_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       await env.DB.prepare('INSERT INTO users (id,name,email,created_at) VALUES (?,?,?,?)').bind(uid, prof.name, prof.email, new Date().toISOString()).run();
-      await env.DB.batch(Object.entries(DEFAULT_TAGS).map(([path, cfg]) => env.DB.prepare('INSERT OR IGNORE INTO tags (user_id,path,config) VALUES (?,?,?)').bind(uid, path, JSON.stringify(cfg))));
-    } else return page('This Life is private.', 403);
+      await useInvite(env, carryCode, uid);
+      await befriend(env, inv.user_id, uid);
+    }
+    else if (env.SIGNUP === 'open' || allowed(env, prof)) {
+      uid = 'u_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      await env.DB.prepare('INSERT INTO users (id,name,email,created_at) VALUES (?,?,?,?)').bind(uid, prof.name, prof.email, new Date().toISOString()).run();
+    } else return page('This Life is private. Ask the owner to add you.', 403);
     await env.DB.prepare('INSERT OR REPLACE INTO identities (provider,subject,user_id,login,created_at) VALUES (?,?,?,?,?)').bind(name, prof.subject, uid, prof.login, new Date().toISOString()).run();
   }
   return redirect('/#/', { 'set-cookie': await sessionCookie(env, uid) });

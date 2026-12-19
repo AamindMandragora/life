@@ -1,171 +1,137 @@
-# Life API
+# Life API (v3)
 
-Base URL: `https://life.advayth.workers.dev/api`.
+Base URL: `https://life.advayth.workers.dev/api`. Send `Authorization: Bearer <token>` (make one in Settings). CORS is open. Bodies are JSON.
 
-Send `Authorization: Bearer <token>` with every request. Use `APP_TOKEN`, or make a personal token in Settings → Build your own tools (or `POST /tokens`). CORS is open, so pages on other sites can call the API with a bearer token. All bodies are JSON.
+## The three primitives
 
-## Model
+| kind    | what it is                    | required            |
+|---------|-------------------------------|---------------------|
+| `task`  | something that can be done    | `title`, `due`        |
+| `event` | something that happens        | `title`, `start`, `end` (or `start` + `minutes`) |
+| `info`  | something that just exists (a class, a recipe, a routine, a person) | `title`, `body` |
+
+Everything else is optional:
+
+- `body`: text (markdown) on any kind.
+- `tags`: slash paths, e.g. `school/CS 374`. The first segment is a page in the app; deeper segments are sections of it. A filter on `school` matches `school/CS 374`.
+- `fields`: free-form properties, e.g. `{"status": "applied", "location": "Siebel 1404", "kcal": 600}`. A tag page can declare typed fields (`PUT /tags/:path {fields: [...]}`).
+- `rrule` (tasks and events): RFC 5545, e.g. `FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270501`. DTSTART is `start` / `due`.
+- `occ`: per-occurrence changes of a repeating item: `{"2026-12-22": {"skip": true}}`, `{"2026-12-22": {"start": "...", "end": "..."}}`, `{"2026-12-22": {"done_at": "..."}}`.
+- `done_at`: when a task (or event) was done.
+
+Dates are floating local time: `YYYY-MM-DD` (all day; an all-day event's `end` is inclusive) or `YYYY-MM-DDTHH:MM`.
 
 ```
-entry  { id, type, form, title, status, date, minutes, rrule, notes, data, tags[], created_at, updated_at }
-link   { id, from_id, to_id, to_occ, type, offset_min, data }
+item { id, kind, title, body, start, end, due, done_at, rrule, occ, fields, tags[], created_at, updated_at }
+rel  { id, from_id, to_id, to_occ, type, created_at }
 ```
 
-**type** is one of:
+## Relations (from → to)
 
-- `thing`: a concept (recipe, person, course, project, place...)
-- `task`: to do, maybe with a due date
-- `event`: at a time
-- `log`: a record of something that happened
+| type       | from → to      | reads                          |
+|------------|----------------|--------------------------------|
+| `before`   | task → event   | prereq: finish before the event |
+| `during`   | task → event   | coreq: do it during the event (schedule task X during event Y) |
+| `after`    | task → event   | postreq: do it after the event |
+| `requires` | task → task    | task A requires task W first   |
+| `with`     | any → info     | uses it (cook *with* recipe B) |
+| `for`      | any → info     | done for it (homework *for* CS 374) |
 
-**form** is an optional field preset: `assignment`, `application`, `shop`, `interview`, `chat`, `class`, `gym`, `session`, `course`, `project`, `person`, `startup`, `friend`, `goal`, `pantry`, `meal`, `place`, `plan`, `food`, `lift`, `weigh`. `GET /forms` lists each one's statuses and fields. Omit form for a plain entry.
-
-**Dates** are floating local time: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`.
-
-| type   | `date` means |
-|--------|--------------|
-| event  | start        |
-| task   | due          |
-| thing  | next step    |
-| log    | when         |
-
-**minutes** is the length.
-
-**rrule** (events only) is RFC 5545: `FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261209`. DTSTART is `date`.
-
-**Repeating tasks** come in two kinds:
-
-- Fixed cadence: a task with an `rrule`. Each occurrence is marked done on its own (`POST /entries/:id/done {on}`).
-- After done: `data.repeat = {after: N}`. Completing it moves `date` to N days after the completion day and appends to `data.log`.
-
-**Templates** are things with `form: template`. Their `data` holds `{form, title, minutes, tags, notes, before[], during[], after[]}`. In the app, `/name rest of line` in the dock applies one.
-
-**Saved views** are tags whose config has a `query`:
-
-- `PUT /tags/due-soon {"label":"Due soon","query":"type:task open due:<7d","tile":true}`
-- Read it with `GET /entries?view=due-soon`, or run a one-off search with `?query=...`.
-- Query language:
-  - plain words match the title and notes
-  - `type:` `form:a,b` `tag:` (`-tag:` excludes) `status:`
-  - `open`, `done`, `repeat`
-  - `due:today|tomorrow|week|overdue|none|<7d|>3d`
-  - `has:date`
-  - quote values that contain spaces: `tag:"school/CS 374"`
-
-**Work sessions** are events with `form: session`, linked `session-of` to a task or project. `minutes` is the planned length and `data.actual` is the minutes actually worked. The app's Start/Stop timer fills `data.actual`.
-
-**data.occ** holds per-occurrence changes: `{"2026-11-19": {"skip": true}}` or `{"2026-11-19": {"start": "2026-11-19T18:00", "done": true}}`.
-
-**tags** are slash paths. `school` matches `school/CS 374`.
-
-**Link types**:
-
-| type         | meaning |
-|--------------|---------|
-| `before`     | prep task → event or thing |
-| `during`     | done during the target |
-| `after`      | follows the target |
-| `part-of`    | assignment → course, task → project |
-| `about`      | food log → recipe, chat → person |
-| `session-of` | work-session event → task |
-
-Custom link types are allowed. The app offers five in plain words: Before, During, After, Part of, Related (`about`).
-
-**One occurrence**: `to_occ: "YYYY-MM-DD"` points a link at one occurrence of a recurring `to_id` (the occurrence key `/day` returns); `null` means the whole series. Anywhere a link target is accepted you can also write `"id@YYYY-MM-DD"`.
-
-**Prep follows**: a task linked `before` something is due by its prep time (`prep_lead`: night before 8pm by default, or the start if that has passed), keeping an earlier due date it already had. Moving the target, or one occurrence, re-dates its open `before` tasks; PATCH returns them in `related`.
-
-**Standing in for a repeating task**: a task linked `part-of` a repeating task with `to_occ` replaces that day's occurrence (it hides, and the reminder comes from the specific task). Example: "DM Alan Turing" part-of "Send one LinkedIn DM" on 2026-11-18.
-
-**Scheduled tasks**: a work session linked `session-of` a task is its time block. When it starts at the task's due time only the task reminds.
+Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-MM-DD"`) points at one occurrence of a repeating target.
 
 ## Endpoints
 
 | Method | Path | |
 |---|---|---|
-| GET | `/all` | everything (entries, links, tags, settings, forms) in one call |
-| GET | `/entries?type=&form=&tag=&status=&from=&to=&q=&open=1&limit=&view=&query=` | filter; comma-separated values OR together; `view`/`query` use the saved-view language |
-| POST | `/entries` | one entry, an array, or `{entries:[...]}`. `links: [{type, to}]` links the new entry. Default tags come from the form |
-| GET | `/entries/:id` | id or a unique prefix (8+ chars); includes `links` |
-| PATCH | `/entries/:id` | fields replace; `data` merges (null deletes); `tags` replaces; `add_tags`/`remove_tags`; `occ` merges per occurrence; `links` adds |
-| DELETE | `/entries/:id?cascade=before` | also deletes its work sessions; `cascade=before` deletes prep tasks too |
-| POST | `/entries/:id/done` | `{on: "YYYY-MM-DD"}` for one occurrence of a recurring event or task; a repeat-after-done task moves to its next due date; `{undo: true}` to reopen |
-| GET/POST | `/links` (`?entry=id`) | POST `{from, to, type, to_occ?, offset_min}`; `to` may be `id@YYYY-MM-DD` |
-| DELETE | `/links/:id` | |
-| GET | `/tags` | with counts and area config |
-| PUT | `/tags/:path` | config `{label, color, icon, tile, order, widgets}`; `tile: true` puts it on the home screen |
-| POST | `/tags/rename` | `{from, to}`, moves nested tags too |
-| DELETE | `/tags/:path` | untags everything (entries stay) |
-| GET | `/day/:date?` | agenda: events (recurring expanded), due, overdue, friend check-ins, pushed calendars, calories |
-| GET | `/calories/:date?` | kcal, protein, carbs and fat vs targets, items, last 7 days, pace estimate |
-| POST | `/food` | `{title, kcal, protein, carbs, fat}` or `{meal: id, servings}` |
-| POST | `/quick` | `{text, form?, dry_run?}`, the quick-add language (below) |
-| GET | `/forms` | field presets |
-| GET | `/settings` | |
-| PUT | `/settings/:key` | |
-| GET/POST | `/tokens` | `{scope: api\|feed\|mcp, label}`, returns the token once |
+| GET | `/all` | everything: items, rels, tags, views, widgets, settings, now |
+| GET | `/items?kind=&tag=&q=&from=&to=&open=1&done=1&due=overdue&has=&where={json}&sort=&limit=` | filter; comma lists OR together; `sort` = date, -date, title, -updated or a field |
+| POST | `/items` | one item, an array, or `{items: [...]}`. `rels: [{type, to, occ?}]` (this → to) or `[{type, from}]` (from → this). Items in one call can refer to each other by an `id` (8+ chars) they give themselves |
+| GET | `/items/:id` | id or unique prefix; includes `rels` with the other item's title |
+| PATCH | `/items/:id` | fields replace; `fields` merges (null deletes); `tags` replaces, `add_tags` / `remove_tags`; `occ` merges; `minutes` sets an event's end; `rels` adds. Moving `start` alone keeps the length |
+| DELETE | `/items/:id` | also removes its relations |
+| POST | `/items/:id/done` | `{undo?, on?}`; for a repeating item use `on` or `:id` = `id@YYYY-MM-DD` |
+| GET | `/range?from=&to=&kind=&tag=` | every event occurrence and task due in the window, repeating items expanded: `{ref, id, occ, kind, title, start, end, due, all_day, done, repeats, tags, fields}` |
+| GET | `/day/:date?` | events (with tasks before / during / after each), due, overdue |
+| GET / POST | `/rels` (`?item=id`) | POST `{from, to, type, occ?}` |
+| DELETE | `/rels/:id` | |
+| GET | `/tags` | with counts and config |
+| PUT | `/tags/:path` | `{label, color, order, fields: [{key, label, type: text|number|date|select|check|url, options}]}` |
+| POST | `/tags/rename` | `{from, to}`, nested tags move too |
+| DELETE | `/tags/:path` | untags everything (items stay) |
+| GET / POST | `/views` | saved views `{name, config: {layout: table|list|board, kind[], tag, q, show_done, sort, group, columns[]}}` |
+| PUT / DELETE | `/views/:id` | |
+| GET / POST | `/widgets` | `{name, code, config: {place: "home" | "tag:<path>", height}}` |
+| PUT / DELETE | `/widgets/:id` | |
+| GET | `/settings` · PUT `/settings/:key` | `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done` |
+| GET / POST | `/tokens` | `{scope: api|feed|mcp, label}`, returns the token once |
 | DELETE | `/tokens/:id` | |
-| GET | `/export` | full JSON backup |
-| POST | `/canvas-sync` | pull Canvas assignments now (needs `CANVAS_ICS`) |
+| GET | `/export` · POST `/import` | backup and restore |
 
-Other surfaces:
+## Sharing
 
-- `GET /cal/<feed token>.ics`: the calendar feed.
-- `POST /mcp/<mcp token>`: MCP.
-- `POST /api/pushcal/<name>`: Apps Script calendar push.
-- v1 endpoints (`/api/items`, `/api/bulk`, `/api/settings`, `/api/export`) still work with the old `{kind, data}` shape.
+Friends see each other's items read-only. Items under a tag whose config has `private: true`, or with `fields.private`, are never shared.
 
-## Quick-add language
+| Method | Path | |
+|---|---|---|
+| PUT | `/me` | `{name, handle}`: the name friends see and your unique @handle (3-20 of a-z 0-9 _) |
+| GET | `/requests` | friend requests: `{incoming, outgoing}` |
+| POST | `/requests` | `{handle}`: ask someone to be friends (if they already asked you, you're friends now) |
+| POST | `/requests/:id/accept` | accept a request |
+| DELETE | `/requests/:id` | decline one sent to you, or cancel one you sent |
+| POST | `/invites` | a one-time invite link for someone not on Life yet (7 days): `{code, url}` |
+| GET / POST | `/join/:code` | no auth: see who invited you / `{name}` makes an account and returns its `token` |
+| POST | `/invites/:code/accept` | signed in: become friends |
+| GET | `/friends` · `/friends/:id` | friends / one friend's shareable items, rels and tags |
+| DELETE | `/friends/:id` | stop sharing (both ways) |
+| GET | `/together` | you and every friend with their shareable items, for dashboards |
+| POST | `/login-link` | a 15-minute code: open `/auth/google?link=<code>` to attach a Google login to this account |
 
-One line in. It infers type, form, dates, tags and links:
+Also: `GET /cal/<feed token>.ics` (calendar feed), `POST /mcp/<mcp token>` (MCP for Claude and other agents).
 
+## Widgets
+
+A widget is an HTML document with a `<script>`. The app runs it in a sandboxed frame (no access to your token or cookies) and gives it a `life` object that talks to the app:
+
+```js
+await life.items({ kind: 'task', tag: 'gym', open: true })   // same filter as GET /items
+await life.range('2026-12-14', '2026-12-20', { kind: 'event' })
+await life.today()                                            // 'YYYY-MM-DD'
+await life.get(id); await life.create(item); await life.update(id, patch)
+await life.done(ref); await life.done(ref, true)             // undo
+await life.relate(from, to, 'with')
+life.open(id); life.newItem({ kind: 'task', tags: ['gym'] })  // open the editor
+await life.setting('key'); await life.save('key', value)      // widget storage
+await life.together()                                         // you + friends: [{id, name, me, items}]
+life.on('change', redraw)                                     // data changed anywhere
 ```
-buy chicken                                   task/shop, food
-HW 12 374 due dec 8 9pm                       task/assignment, part-of CS 374, school/CS 374
-interview with Modular fri 2pm - bring resume event/interview + "before" task "Resume" (first occurrence if it repeats)
-DM Ada                                 task "DM Ada Lovelace", related to the person
-CS 374 review every tue thu 7pm               event/class, FREQ=WEEKLY;BYDAY=TU,TH
-gym 5-6pm tomorrow                            event, 60 min
-add GPU backend to cherimoya                  task, part-of cherimoya, projects
-chicken bowl 600 kcal 45p 50c 15f             log/food with macros
-weigh 231.4                                   log/weigh
-call mom tonight #social                      task tagged social
-send one linkedin DM every day 4pm            repeating task (FREQ=DAILY)
-apply to jobs again 2 days after done #jobs   repeating task, data.repeat.after = 2
-water plants every 3 days                     repeating task (FREQ=DAILY;INTERVAL=3)
-```
 
-## SDK
+Make and edit them in the app under Widgets (live preview), or with `POST /widgets`. For a widget outside the app (a phone home-screen script, a desktop bar), use the REST API with a token, or the SDK:
 
 ```js
 import { Life } from 'https://life.advayth.workers.dev/sdk.js';
 const life = new Life({ url: 'https://life.advayth.workers.dev', token: TOKEN });
-
-await life.add('HW 12 374 due dec 8 9pm');
-const [cherimoya] = await life.find({ form: 'project', q: 'cherimoya' });
-const t = await life.task('GPU backend', { partOf: cherimoya.id, tags: ['projects'] });
-await life.event('Work on GPU backend', '2026-11-21T14:00', { form: 'session', minutes: 120, data: {}, tags: ['projects'] })
-  .then((s) => life.link(s.id, t.id, 'session-of'));
-await life.eat('chicken bowl', { kcal: 600, protein: 45, carbs: 50, fat: 15 });
-const today = await life.day();
-await life.skip(gymEventId, '2026-11-19');
+const cs374 = await life.info('CS 374', 'Algorithms. Siebel 1404, TR 11:00.', { tags: ['school/CS 374'] });
+const lec = await life.event('CS 374 lecture', '2027-01-19T11:00', '2027-01-19T12:15', { rrule: 'FREQ=WEEKLY;BYDAY=TU,TH', tags: ['school/CS 374'], rels: [{ type: 'for', to: cs374.id }] });
+await life.task('HW 1', '2027-01-26T21:00', { tags: ['school/CS 374'], rels: [{ type: 'for', to: cs374.id }, { type: 'before', to: lec.id + '@2027-01-26' }] });
+const week = await life.range('2027-01-18', '2027-01-24');
 ```
 
-Methods:
+## MCP
 
-- `find`, `get`, `create`, `createMany`, `update`, `remove`, `done`, `skip`
-- `task`, `event`, `thing`, `log`
-- `add` (the quick-add language)
-- `link`, `unlink`, `links`
-- `tags`, `setTag`, `renameTag`
-- `day`, `calories`, `eat`
-- `forms`, `all`, `settings`, `setSetting`
+`POST /mcp` with `Authorization: Bearer <api or mcp token>` (or the token in the path: `/mcp/<mcp token>`). Tools are named verb_noun and share argument names: `id`, `occurrence` (YYYY-MM-DD, for one occurrence of a repeating item), `from`/`to`, `tag`, `query`, `friend` (id or @handle). Every item comes back in one shape: `{id, kind, title, due | start/end, done, repeats, tags, fields, body, links}`. Results are in `structuredContent` too.
 
-## Example: a tiny tool
-
-```js
-// Print what's due this week for one class.
-import { Life } from './sdk.js';
-const life = new Life({ url: process.env.LIFE_URL, token: process.env.LIFE_TOKEN });
-for (const e of await life.find({ tag: 'school/CS 374', type: 'task', open: 1 })) console.log(e.date, e.title);
-```
+| Tool | |
+|---|---|
+| get_day | the day at a glance, and the current date/time |
+| get_schedule | events and tasks due in a window (optionally a friend's) |
+| search_items | by kind, tag, query, window, status (open / done / overdue) |
+| get_item | one item with its links |
+| create_items | one or more items; `ref` + `links` link items in the same call |
+| update_item | change fields, tags, single occurrences, add links |
+| complete_item | done / undo (pass occurrence for repeating items) |
+| delete_item | delete |
+| link_items / unlink_items | before, during, after, requires, with, for |
+| list_tags / configure_tag | tag pages: label, color, order, private, typed fields |
+| list_friends / add_friend / answer_friend_request / remove_friend | friends by @handle |
+| get_scoreboard | you and friends: done today / this week, streaks, per day |
+| list_widgets / save_widget | widgets |
