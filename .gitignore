@@ -2,6 +2,7 @@ node_modules
 .wrangler
 .dev.vars
 .staging.vars
+tests/e2e/out/
 .staging-secrets.json
 .secrets
 .mcp-token

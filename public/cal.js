@@ -177,6 +177,14 @@ export async function moveRef(ref, newStart, newEnd = null) {
 }
 
 export function mountCal(root) {
+  // Month view: tapping empty space in a day opens that day on a phone, or starts a new event there on a computer.
+  root.addEventListener('click', (e) => {
+    const cell = e.target.closest('.mcell[data-day]');
+    if (!cell || e.target.closest('.cc, a, button')) return;
+    const d = cell.dataset.day;
+    if (matchMedia('(max-width: 700px)').matches) location.hash = '#/cal/day/' + d;
+    else openSheet({ kind: 'event', prefill: { start: d, end: d } });
+  });
   // Month and all-day rows: native drag and drop between days.
   root.addEventListener('dragstart', (e) => {
     const c = e.target.closest('.cc[data-ref]');

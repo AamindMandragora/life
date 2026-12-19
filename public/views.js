@@ -68,7 +68,7 @@ function tableHtml(xs, cfg) {
   const cols = cfg.columns || [];
   const sortBy = cfg.sort || 'date';
   const th = (key, label) => `<th><button class="th" data-vact="sort" data-key="${esc(key)}">${esc(label)}${sortBy === key ? ' ↑' : sortBy === '-' + key ? ' ↓' : ''}</button></th>`;
-  const body = groups(xs, cfg.group).map((g) => `${g.label ? `<tr class="ghd"><td colspan="${cols.length + 2}">${esc(g.label)} <span class="muted">${g.xs.length}</span></td></tr>` : ''}${g.xs.map((x) => `<tr class="${x.done_at && !x.rrule ? 'done' : ''}" data-id="${x.id}"><td class="c-done">${doneBox(x)}</td><td class="c-title"><span class="editable t" data-edit="title" data-id="${x.id}">${esc(x.title)}</span>${blockedBy(x).length ? ' <span class="lock" title="Waiting on another task">⧗</span>' : ''}<button class="open" data-act="open" data-ref="${x.id}" title="Open">↗</button></td>${cols.map((c) => `<td>${cellHtml(x, c)}</td>`).join('')}</tr>`).join('')}`).join('');
+  const body = groups(xs, cfg.group).map((g) => `${g.label ? `<tr class="ghd"><td colspan="${cols.length + 2}">${esc(g.label)} <span class="muted">${g.xs.length}</span></td></tr>` : ''}${g.xs.map((x) => `<tr class="${x.done_at && !x.rrule ? 'done' : ''}" data-id="${x.id}"><td class="c-done">${doneBox(x)}</td><td class="c-title"><span class="editable t" data-edit="title" data-id="${x.id}">${esc(x.title)}</span>${blockedBy(x).length ? ' <span class="lock" title="Waiting on another task">⧗</span>' : ''}<button class="open" data-act="open" data-ref="${x.id}" title="Open">↗</button></td>${cols.map((c) => `<td class="c-f" data-label="${esc(COLS[c] || c)}">${cellHtml(x, c)}</td>`).join('')}</tr>`).join('')}`).join('');
   return `<div class="tablewrap"><table class="db"><thead><tr><th class="c-done"></th>${th('title', 'Name')}${cols.map((c) => th(c, COLS[c] || c)).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length + 2}" class="muted pad">Nothing here yet.</td></tr>`}</tbody></table></div>`;
 }
 function rowHtml(x) {
@@ -103,10 +103,12 @@ function toolbar(cfg, saved, n) {
   const colOpts = [...Object.keys(COLS), ...keys];
   const one = cfg.kind?.length === 1 ? cfg.kind[0] : '';
   const pick = (label, k, opts, cur) => `<label class="pick"><span>${label}</span><select data-vset="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const active = [cfg.tag, cfg.group, cfg.sort && cfg.sort !== 'date' ? cfg.sort : '', cfg.show_done ? 'd' : ''].filter(Boolean).length;
   return `<div class="vhead"><h1>${esc(saved?.name || 'All items')}</h1><span class="muted">${n} item${n === 1 ? '' : 's'}</span><span class="grow"></span>
 ${cfg.layout === 'table' ? `<details class="cols"><summary class="btn sm">${icon('cols', 14)} Columns</summary><div class="pop">${colOpts.map((c) => `<label class="inline"><input type="checkbox" data-vcol="${esc(c)}" ${cfg.columns?.includes(c) ? 'checked' : ''}> ${esc(COLS[c] || c)}</label>`).join('')}</div></details>` : ''}
 <div class="seg" role="group" aria-label="Layout">${[['table', 'Table'], ['list', 'List'], ['board', 'Board']].map(([l, t]) => `<button class="${cfg.layout === l ? 'on' : ''}" data-vact="layout" data-l="${l}" title="${t}">${icon(l, 15)}<span>${t}</span></button>`).join('')}</div>
     ${saved ? `<button class="btn sm" data-vact="rename">Rename</button><button class="btn sm danger" data-vact="delete">Delete view</button>` : `<button class="btn sm" data-vact="save" title="Keep these filters as a view in the sidebar">${icon('bookmark', 14)} Save as view</button>`}
+    <button class="btn sm filters-btn" data-vact="filters" aria-expanded="false">Filters${active ? ` <span class="count">${active}</span>` : ''}</button>
     <button class="btn sm primary" data-vact="new">${icon('plus', 14)} New${one ? ' ' + kindLabel[one].toLowerCase() : ''}</button></div>
   <div class="vbar">
     <div class="seg" role="group" aria-label="Kind">${[['', 'All'], ['task', 'Tasks'], ['event', 'Events'], ['info', 'Info']].map(([k, t]) => `<button class="${one === k ? 'on' : ''}" data-vact="kindone" data-k="${k}">${t}</button>`).join('')}</div>
@@ -137,6 +139,7 @@ export function renderView(root, cfg, { key, saved, onChange } = {}) {
     if (!b) return;
     const a = b.dataset.vact;
     if (a === 'layout') { cfg.layout = b.dataset.l; if (cfg.layout === 'board' && !cfg.group) cfg.group = fieldKeys().includes('status') ? 'field:status' : 'due'; set('layout', cfg.layout); }
+    else if (a === 'filters') { const bar = root.querySelector('.vbar'); const open = bar.classList.toggle('open'); b.setAttribute('aria-expanded', open); return; }
     else if (a === 'kindone') set('kind', b.dataset.k ? [b.dataset.k] : []);
     else if (a === 'showdone') set('show_done', !cfg.show_done);
     else if (a === 'kind') { const k = b.dataset.k; const ks = new Set(cfg.kind || []); ks.has(k) ? ks.delete(k) : ks.add(k); set('kind', [...ks]); }

@@ -1,0 +1,107 @@
+// Desktop click-through: sheet, required fields, calendar drag create/move, month drag, done, views, board, item page.
+import { chromium } from 'playwright';
+import { mkdirSync } from 'fs';
+const SP = process.env.OUT || 'tests/e2e/out'; const TOK = process.env.LIFE_TOKEN; const BASE = process.env.BASE || 'http://localhost:8787';
+mkdirSync(SP, { recursive: true });
+
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, timezoneId: 'America/Chicago' });
+const p = await ctx.newPage();
+const log = [];
+p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) log.push('console ' + m.text()); });
+p.on('pageerror', (e) => log.push('PAGEERROR ' + e.message));
+p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? '' : undefined));
+const step = async (name, fn) => { try { await fn(); log.push('ok ' + name); } catch (e) { log.push('FAIL ' + name + ': ' + e.message.split('\n')[0]); } };
+await p.goto(BASE + '/#/?token=' + TOK);
+await p.waitForTimeout(800);
+await step('new task via sheet', async () => {
+  await p.click('.side .newbtn');
+  await p.fill('#f-title', 'Write essay');
+  await p.click('[data-s=show][data-k=tags]');
+  await p.fill('#f-tag', 'school/ENG 100');
+  await p.keyboard.press('Enter');
+  await p.click('[data-s=show][data-k=rels]');
+  await p.selectOption('#f-reltype', { label: 'Before event' });
+  await p.fill('#f-relq', 'Interview');
+  await p.waitForTimeout(200);
+  await p.click('#f-relres .relhit');
+  await p.screenshot({ path: SP + '/f_sheet.png' });
+  await p.click('#sheet button[type=submit]');
+  await p.waitForTimeout(500);
+  if (await p.locator('#sheet[open]').count()) throw new Error('sheet still open: ' + await p.textContent('#f-err'));
+});
+await step('required field error', async () => {
+  await p.click('.side .newbtn');
+  await p.click('[data-s=kind][data-k=info]');
+  await p.fill('#f-title', 'No body');
+  await p.click('#sheet button[type=submit]');
+  const err = await p.textContent('#f-err');
+  if (!/body/.test(err)) throw new Error('no error shown: ' + err);
+  await p.fill('#f-body', 'Some **notes** here');
+  await p.click('#sheet button[type=submit]');
+  await p.waitForTimeout(400);
+});
+await step('week drag create', async () => {
+  await p.goto(BASE + '/#/cal/week/2026-12-18');
+  await p.waitForTimeout(600);
+  const col = p.locator('.gcol[data-day="2026-12-16"]');
+  const box = await col.boundingBox();
+  await p.locator('.gscroll').evaluate((el) => (el.scrollTop = 48 * 8));
+  const b2 = await col.boundingBox();
+  const y = (await p.locator('.gscroll').boundingBox()).y;
+  await p.mouse.move(b2.x + 20, y + 48 * 1 + 2);
+  await p.mouse.down();
+  await p.mouse.move(b2.x + 20, y + 48 * 2.5, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const s = await p.inputValue('#f-s-t'), e = await p.inputValue('#f-e-t');
+  await p.fill('#f-title', 'Study block');
+  await p.click('#sheet button[type=submit]');
+  await p.waitForTimeout(500);
+  log.push('  created ' + s + '-' + e);
+});
+await step('drag event to move', async () => {
+  const blk = p.locator('.blk', { hasText: 'Study block' });
+  const bb = await blk.boundingBox();
+  const target = await p.locator('.gcol[data-day="2026-12-17"]').boundingBox();
+  await p.mouse.move(bb.x + 10, bb.y + 8);
+  await p.mouse.down();
+  await p.mouse.move(target.x + 30, bb.y + 8 + 48, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForTimeout(600);
+  const r = await p.evaluate(async () => (await (await fetch('/api/items?q=Study', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()).map((x) => x.start + ' ' + x.end));
+  log.push('  moved to ' + r);
+  await p.screenshot({ path: SP + '/f_week.png' });
+});
+await step('month drag task', async () => {
+  await p.goto(BASE + '/#/cal/month/2026-12-18');
+  await p.waitForTimeout(500);
+  await p.dragAndDrop('.cc.task:has-text("Buy groceries")', '.mcell[data-day="2026-12-23"]');
+  await p.waitForTimeout(500);
+  const r = await p.evaluate(async () => (await (await fetch('/api/items?q=groceries', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()).map((x) => x.due));
+  log.push('  groceries due ' + r);
+});
+await step('done toggle', async () => {
+  await p.click('.cc.task:has-text("Final exam") .cb');
+  await p.waitForTimeout(400);
+});
+for (const r of ['/tasks', '/db', '/t/jobs', '/t/school', '/widgets/new']) {
+  await step('visit ' + r, async () => { await p.goto(BASE + '/#' + r); await p.waitForTimeout(r.includes('widgets') ? 1500 : 500); await p.screenshot({ path: SP + '/f' + r.replace(/\W+/g, '_') + '.png' }); });
+}
+await step('board', async () => {
+  await p.goto(BASE + '/#/db');
+  await p.waitForTimeout(400);
+  await p.click('[data-vact=layout][data-l=board]');
+  await p.selectOption('[data-vset=group]', 'field:status');
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: SP + '/f_board.png' });
+});
+await step('item page', async () => {
+  const id = await p.evaluate(async () => (await (await fetch('/api/items?q=Legs', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json())[0].id);
+  await p.goto(BASE + '/#/i/' + id);
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: SP + '/f_item.png' });
+});
+await b.close();
+console.log(log.join('\n'));
+if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;
