@@ -1,14 +1,14 @@
 /* Life v3: plain and quiet. Phase 3 restyles; this keeps everything usable. */
 :root {
   --bg: #ffffff; --bg-2: #f6f6f7; --bg-3: #ececee; --ink: #1d1d1f; --ink-2: #6e6e73; --ink-3: #a1a1a6; --line: #e6e6e9;
-  --accent: #4f7cff; --accent-ink: #fff; --warn: #d93025; --ok: #1f8f4e;
-  --k-task: #4f7cff; --k-event: #e16f24; --k-info: #8250df;
+  --accent: #7047eb; --accent-ink: #fff; --warn: #d93025; --ok: #1f8f4e;
+  --k-task: #7047eb; --k-event: #e16f24; --k-info: #1b9aaa;
   --r: 8px; --side: 232px; --hour: 48px;
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg);
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #111113; --bg-2: #1a1a1d; --bg-3: #26262a; --ink: #f2f2f4; --ink-2: #a0a0a8; --ink-3: #6c6c74; --line: #2a2a2f; --accent: #6f93ff; }
+  :root { --bg: #111113; --bg-2: #1a1a1d; --bg-3: #26262a; --ink: #f2f2f4; --ink-2: #a0a0a8; --ink-3: #6c6c74; --line: #2a2a2f; --accent: #a48bff; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; }
@@ -342,12 +342,12 @@ dialog#sheet::backdrop { background: rgb(0 0 0 / 0.3); }
 /* ---------- v3.1 look: warm paper background, white cards, clear buttons ---------- */
 :root {
   --paper: #f5f4f0; --bg: #ffffff; --bg-2: #f1f0ec; --bg-3: #e8e7e2; --line: #e4e2dc; --ink: #1c1b19; --ink-2: #6b6962; --ink-3: #a3a19a;
-  --accent: #3d6bf5; --accent-soft: #e8eefe; --r: 9px;
+  --accent: #7047eb; --accent-soft: #efe9fe; --r: 9px;
   --shadow: 0 1px 2px rgba(28, 27, 25, .05), 0 3px 12px rgba(28, 27, 25, .04);
   --shadow-up: 0 2px 4px rgba(28, 27, 25, .06), 0 10px 30px rgba(28, 27, 25, .08);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #0f0f10; --bg: #19191b; --bg-2: #222225; --bg-3: #2c2c30; --line: #2d2d31; --ink: #f1f0ed; --ink-2: #a3a19b; --ink-3: #6d6b66; --accent: #6f93ff; --accent-soft: #1f2a4a; --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-up: 0 10px 30px rgba(0,0,0,.5); }
+  :root { --paper: #0f0f10; --bg: #19191b; --bg-2: #222225; --bg-3: #2c2c30; --line: #2d2d31; --ink: #f1f0ed; --ink-2: #a3a19b; --ink-3: #6d6b66; --accent: #a48bff; --accent-soft: #2a2145; --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-up: 0 10px 30px rgba(0,0,0,.5); }
 }
 html, body { background: var(--paper); }
 #side { background: var(--paper); border-right: 0; }
@@ -370,7 +370,7 @@ h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .btn { background: var(--bg); border: 1px solid var(--line); box-shadow: 0 1px 1px rgba(28, 27, 25, .04); color: var(--ink); font-weight: 550; transition: background .12s, border-color .12s, transform .05s; }
 .btn:hover { background: var(--bg); border-color: var(--ink-3); }
 .btn:active { transform: translateY(1px); }
-.btn.primary { background: var(--accent); color: #fff; border-color: transparent; box-shadow: 0 1px 2px rgba(61, 107, 245, .35); }
+.btn.primary { background: var(--accent); color: #fff; border-color: transparent; box-shadow: 0 1px 2px rgba(112, 71, 235, .35); }
 .btn.primary:hover { filter: brightness(1.07); border-color: transparent; }
 .btn.ghost { background: var(--bg-2); border-color: transparent; box-shadow: none; color: var(--ink); }
 .btn.ghost:hover { background: var(--bg-3); border-color: transparent; }

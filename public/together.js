@@ -21,7 +21,7 @@ export function streak(done) {
   while (days.has(d)) { n++; d = addDay(d, -1); }
   return n;
 }
-export const personColor = (i) => ['#4f7cff', '#e5534b', '#2da44e', '#bf8700', '#8250df'][i % 5];
+export const personColor = (i) => ['#7047eb', '#e5534b', '#2da44e', '#bf8700', '#4f7cff'][i % 5];
 
 function stats(p) {
   const t = today(), ws = weekStartOf(t, Number(S.settings.week_start ?? 0));

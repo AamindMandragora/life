@@ -12,7 +12,7 @@ import { matches, occurrences } from '/core.js';
 import { openSheet } from '/sheet.js';
 
 const PRELUDE = `<style>
-:root{color-scheme:light dark;--ink:#1d1d1f;--ink-2:#6e6e73;--line:#e5e5ea;--bg:transparent;--accent:#4f7cff;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;color:var(--ink)}
+:root{color-scheme:light dark;--ink:#1d1d1f;--ink-2:#6e6e73;--line:#e5e5ea;--bg:transparent;--accent:#7047eb;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;color:var(--ink)}
 @media (prefers-color-scheme:dark){:root{--ink:#f2f2f7;--ink-2:#98989d;--line:#2c2c2e}}
 body{margin:0;padding:12px;background:var(--bg)} button{font:inherit;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer}
 .muted{color:var(--ink-2)} .big{font-size:28px;font-weight:600} h1,h2,h3{margin:0 0 8px;font-size:15px}
