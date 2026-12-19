@@ -1,5 +1,5 @@
 // Database-style views over items: table, list or board, with filters, grouping, sorting and saved views.
-import { S, $, $$, esc, toast, api, patchItem, toggleDone, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, normTag, tagTop } from '/ui.js';
+import { S, $, $$, esc, toast, api, patchItem, toggleDone, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, normTag, tagTop, icon } from '/ui.js';
 import { matches, sortValue, anchor, occurrences, weekStartOf } from '/core.js';
 import { openSheet } from '/sheet.js';
 
@@ -95,25 +95,26 @@ function boardHtml(xs, cfg) {
     <button class="btn sm ghost addcard" data-vact="addto" data-group="${esc(col.k)}">+ New</button></div>`).join('')}</div>`;
 }
 
-function toolbar(cfg, saved) {
-  const kinds = ['task', 'event', 'info'].map((k) => `<button class="chip ${cfg.kind?.includes(k) ? 'on' : ''}" data-vact="kind" data-k="${k}">${kindLabel[k]}s</button>`).join('');
+function toolbar(cfg, saved, n) {
   const tops = [...new Set(allTags())];
   const keys = fieldKeys();
-  const groupOpts = [['', 'No grouping'], ['due', 'When'], ['kind', 'Kind'], ['tag', 'Tag'], ...keys.map((k) => ['field:' + k, k])];
+  const groupOpts = [['', 'None'], ['due', 'When'], ['kind', 'Kind'], ['tag', 'Tag'], ...keys.map((k) => ['field:' + k, k])];
   const sortOpts = [['date', 'Soonest'], ['-date', 'Latest'], ['title', 'Name'], ['-updated', 'Recently edited'], ...keys.map((k) => [k, k])];
   const colOpts = [...Object.keys(COLS), ...keys];
-  return `<div class="vbar">
-    <div class="seg small">${['table', 'list', 'board'].map((l) => `<button class="${cfg.layout === l ? 'on' : ''}" data-vact="layout" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div>
-    <div class="chips">${kinds}</div>
-    <select data-vset="tag" aria-label="Tag"><option value="">All tags</option>${tops.map((t) => `<option ${cfg.tag === t ? 'selected' : ''} value="${esc(t)}">${esc(t)}</option>`).join('')}<option value="-" ${cfg.tag === '-' ? 'selected' : ''}>No tag</option></select>
-    <input type="search" placeholder="Filter" value="${esc(cfg.q || '')}" data-vset="q" class="vq">
-    <select data-vset="group" aria-label="Group">${groupOpts.map(([v, l]) => `<option value="${esc(v)}" ${cfg.group === v ? 'selected' : ''}>${v ? 'Group: ' : ''}${esc(l)}</option>`).join('')}</select>
-    <select data-vset="sort" aria-label="Sort">${sortOpts.map(([v, l]) => `<option value="${esc(v)}" ${cfg.sort === v ? 'selected' : ''}>Sort: ${esc(l)}</option>`).join('')}</select>
-    <label class="inline small"><input type="checkbox" data-vset="show_done" ${cfg.show_done ? 'checked' : ''}> Show done</label>
-    ${cfg.layout === 'table' ? `<details class="cols"><summary class="btn sm ghost">Columns</summary><div class="pop">${colOpts.map((c) => `<label class="inline"><input type="checkbox" data-vcol="${esc(c)}" ${cfg.columns?.includes(c) ? 'checked' : ''}> ${esc(COLS[c] || c)}</label>`).join('')}</div></details>` : ''}
-    <span class="grow"></span>
-    ${saved ? `<button class="btn sm ghost" data-vact="rename">Rename</button><button class="btn sm ghost danger" data-vact="delete">Delete view</button>` : '<button class="btn sm ghost" data-vact="save">Save as view</button>'}
-    <button class="btn sm primary" data-vact="new">+ New</button>
+  const one = cfg.kind?.length === 1 ? cfg.kind[0] : '';
+  const pick = (label, k, opts, cur) => `<label class="pick"><span>${label}</span><select data-vset="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  return `<div class="vhead"><h1>${esc(saved?.name || 'All items')}</h1><span class="muted">${n} item${n === 1 ? '' : 's'}</span><span class="grow"></span>
+${cfg.layout === 'table' ? `<details class="cols"><summary class="btn sm">${icon('cols', 14)} Columns</summary><div class="pop">${colOpts.map((c) => `<label class="inline"><input type="checkbox" data-vcol="${esc(c)}" ${cfg.columns?.includes(c) ? 'checked' : ''}> ${esc(COLS[c] || c)}</label>`).join('')}</div></details>` : ''}
+<div class="seg" role="group" aria-label="Layout">${[['table', 'Table'], ['list', 'List'], ['board', 'Board']].map(([l, t]) => `<button class="${cfg.layout === l ? 'on' : ''}" data-vact="layout" data-l="${l}" title="${t}">${icon(l, 15)}<span>${t}</span></button>`).join('')}</div>
+    ${saved ? `<button class="btn sm" data-vact="rename">Rename</button><button class="btn sm danger" data-vact="delete">Delete view</button>` : `<button class="btn sm" data-vact="save" title="Keep these filters as a view in the sidebar">${icon('bookmark', 14)} Save as view</button>`}
+    <button class="btn sm primary" data-vact="new">${icon('plus', 14)} New${one ? ' ' + kindLabel[one].toLowerCase() : ''}</button></div>
+  <div class="vbar">
+    <div class="seg" role="group" aria-label="Kind">${[['', 'All'], ['task', 'Tasks'], ['event', 'Events'], ['info', 'Info']].map(([k, t]) => `<button class="${one === k ? 'on' : ''}" data-vact="kindone" data-k="${k}">${t}</button>`).join('')}</div>
+    <label class="search">${icon('search', 15)}<input type="search" placeholder="Search" value="${esc(cfg.q || '')}" data-vset="q" class="vq"></label>
+    ${pick('Tag', 'tag', [['', 'Any'], ...tops.map((t) => [t, t]), ['-', 'No tag']], cfg.tag || '')}
+    ${pick('Group', 'group', groupOpts, cfg.group || '')}
+    ${pick('Sort', 'sort', sortOpts, cfg.sort || 'date')}
+    <button class="toggle ${cfg.show_done ? 'on' : ''}" data-vact="showdone" aria-pressed="${!!cfg.show_done}">${icon('check', 14)} Show done</button>
   </div>`;
 }
 
@@ -122,7 +123,7 @@ export function renderView(root, cfg, { key, saved, onChange } = {}) {
   const draw = () => {
     const xs = viewItems(cfg);
     const body = cfg.layout === 'board' ? boardHtml(xs, cfg) : cfg.layout === 'list' ? listHtml(xs, cfg) : tableHtml(xs, cfg);
-    root.innerHTML = toolbar(cfg, saved) + `<div class="vbody">${body}</div>`;
+    root.innerHTML = toolbar(cfg, saved, xs.length) + `<div class="vbody">${body}</div>`;
   };
   const persist = async () => {
     if (saved) { saved.config = cfg; await api('views/' + saved.id, { method: 'PUT', body: { name: saved.name, config: cfg, position: saved.position } }).catch((e) => toast(e.message)); }
@@ -136,6 +137,8 @@ export function renderView(root, cfg, { key, saved, onChange } = {}) {
     if (!b) return;
     const a = b.dataset.vact;
     if (a === 'layout') { cfg.layout = b.dataset.l; if (cfg.layout === 'board' && !cfg.group) cfg.group = fieldKeys().includes('status') ? 'field:status' : 'due'; set('layout', cfg.layout); }
+    else if (a === 'kindone') set('kind', b.dataset.k ? [b.dataset.k] : []);
+    else if (a === 'showdone') set('show_done', !cfg.show_done);
     else if (a === 'kind') { const k = b.dataset.k; const ks = new Set(cfg.kind || []); ks.has(k) ? ks.delete(k) : ks.add(k); set('kind', [...ks]); }
     else if (a === 'sort') { const k = b.dataset.key; set('sort', cfg.sort === k ? '-' + k : k); }
     else if (a === 'new' || a === 'addto') {

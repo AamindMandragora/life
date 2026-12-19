@@ -1,5 +1,5 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, $$, esc, toast, loadAll, toggleDone, saveTag, hasToken, AuthError, today, topTags, tagColor, tagLabel, isTimed } from '/ui.js';
+import { S, $, $$, esc, toast, loadAll, toggleDone, saveTag, hasToken, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon } from '/ui.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
@@ -21,7 +21,7 @@ function parseRoute() {
     const mode = ['month', 'week', 'day'].includes(b) ? b : localStorage.getItem('life-cal') || (innerWidth < 700 ? 'day' : 'week');
     return { name: 'cal', mode, date: /^\d{4}-\d{2}-\d{2}$/.test(c || '') ? c : today() };
   }
-  if (a === 'tasks') return { name: 'tasks' };
+  if (a === 'tasks') return { name: 'db', q: {} };
   if (a === 'db') return { name: 'db', q };
   if (a === 'v') return { name: 'view', id: b };
   if (a === 't') return { name: 'tag', tag: parts.slice(1).join('/') };
@@ -39,19 +39,18 @@ function nav() {
   const on = (cond) => (cond ? 'on' : '');
   const tags = topTags();
   $('#side').innerHTML = `
-    <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">+ New</button></div>
+    <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">${icon('plus', 14)} New</button></div>
     <nav class="side-nav">
-      <a class="${on(r.name === 'home')}" href="#/">Today</a>
-      <a class="${on(r.name === 'cal')}" href="#/cal">Calendar</a>
-      <a class="${on(r.name === 'tasks')}" href="#/tasks">Tasks</a>
-      <a class="${on(r.name === 'db')}" href="#/db">All items</a>
-      <a class="${on(r.name === 'together')}" href="#/together">Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
+      <a class="${on(r.name === 'home')}" href="#/">${icon('today')}Today</a>
+      <a class="${on(r.name === 'cal')}" href="#/cal">${icon('cal')}Calendar</a>
+      <a class="${on(r.name === 'db')}" href="#/db">${icon('items')}All items</a>
+      <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
     <nav class="side-nav">${tags.map((t) => `<a class="${on(r.name === 'tag' && r.tag.split('/')[0] === t)}" href="#/t/${encodeURIComponent(t)}"><span class="swatch" style="--c:${tagColor(t)}"></span>${esc(tagLabel(t))}</a>`).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
-    ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${esc(v.name)}</a>`).join('')}</nav>` : ''}
-    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
-  const title = { friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', tasks: 'Tasks', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
+    ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>` : ''}
+    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">${icon('widgets')}Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">${icon('settings')}Settings</a></nav>`;
+  const title = { friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
 }

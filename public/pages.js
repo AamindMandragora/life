@@ -34,6 +34,7 @@ const taskRow = (x, opts = {}) => {
 };
 
 // ---------- Today ----------
+const greet = () => { const h = new Date().getHours(); const n = (S.name || '').split(' ')[0]; return (h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (n && n !== 'Me' ? ', ' + n : ''); };
 export function homePage(root) {
   const t = today();
   const occs = occurrences(S.items, t, addDay(t, 1));
@@ -46,7 +47,7 @@ export function homePage(root) {
   const next = evs.find((o) => !o.allDay && o.end > now);
   const ws = widgetsFor('home');
   root.innerHTML = `<div class="page">
-    <div class="ph"><div><div class="eyebrow">${esc(fmtDay(t, { long: true }))}</div><h1>Today</h1></div></div>
+    <div class="ph"><div><div class="eyebrow">${esc(fmtDay(t, { long: true }))}</div><h1>${greet()}</h1></div></div>
     ${next ? `<p class="lede">${next.start <= now ? 'Now' : 'Next'}: <b>${esc(next.x.title)}</b> <span class="muted">${next.start <= now ? 'until ' + fmtTime(next.end.slice(11)) : 'at ' + fmtTime(next.start.slice(11))}</span></p>` : ''}
     <div class="cols2">
       <section class="panel"><h2>Schedule</h2>${evs.map(evRow).join('') || '<p class="muted">Nothing scheduled.</p>'}
@@ -89,7 +90,7 @@ export function tagPage(root, path) {
   };
   const ws = widgetsFor('tag:' + top);
   root.innerHTML = `<div class="page">
-    <div class="ph"><span class="swatch" style="--c:${tagColor(top)}"></span><h1>${esc(cfg.label || top)}</h1><span class="grow"></span>
+    <div class="ph" style="--c:${tagColor(top)}"><span class="swatch" style="--c:${tagColor(top)}"></span><h1>${esc(cfg.label || top)}</h1><span class="grow"></span>
       <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
     ${subs.length ? `<nav class="subnav">${subs.map((s) => `<a href="#sec-${esc(s)}" data-act="jump" data-sec="sec-${esc(s)}">${esc(s.split('/')[1])}</a>`).join('')}</nav>` : ''}
     ${ws.length ? `<div class="widgets">${ws.map(widgetFrame).join('')}</div>` : ''}
