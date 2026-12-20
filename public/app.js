@@ -6,7 +6,7 @@ import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
 import { homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
 import { widgetsPage, widgetEditor, notifyWidgets } from '/widgets.js';
 import { resync } from '/notify.js';
-import { goalsPage, goalsAction, goalsSubmit, habitLine } from '/goals.js';
+import { goalsPage, goalsAction, goalsSubmit, habitLine, celebrate, refreshProgress, navBadge } from '/goals.js';
 import { togetherPage, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
 
 const view = $('#view');
@@ -46,7 +46,7 @@ function nav() {
       <a class="${on(r.name === 'home')}" href="#/">${icon('today')}Today</a>
       <a class="${on(r.name === 'cal')}" href="#/cal">${icon('cal')}Calendar</a>
       <a class="${on(r.name === 'db')}" href="#/db">${icon('items')}All items</a>
-      <a class="${on(r.name === 'goals')}" href="#/goals">${icon('trophy')}Goals</a>
+      <a class="${on(r.name === 'goals')}" href="#/goals">${icon('trophy')}Goals<span class="navpts" id="nav-pts" title="Points this week" ${S.progress ? '' : 'hidden'}>${S.progress?.week ?? ''}</span></a>
       <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
@@ -68,7 +68,7 @@ function calPage(root) {
     <div class="calbar">
       <a class="btn sm" href="#/cal/${mode}/${today()}">Today</a>
       <a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, -1)}" aria-label="Previous">‹</a><a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, 1)}" aria-label="Next">›</a>
-      <h1>${esc(calTitle(mode, date))}</h1><span class="grow"></span>
+      <h1 class="caltitle">${esc(calTitle(mode, date))}</h1><span class="grow"></span>
       ${(S.friends || []).map((f, i) => `<button class="chip ${overlayOn().has(f.id) ? 'on' : ''}" data-act="overlay" data-id="${f.id}" title="Show ${esc(f.name)}'s calendar" style="--pc:${personColor(i + 1, f)}"><span class="pdot"></span> ${esc(f.name)}</button>`).join('')}
       <select id="cal-tag" aria-label="Show"><option value="">Everything</option>${topTags().map((t) => `<option ${filter === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div class="seg small">${['month', 'week', 'day'].map((m) => `<a class="${m === mode ? 'on' : ''}" href="#/cal/${m}/${date}">${m[0].toUpperCase() + m.slice(1)}</a>`).join('')}</div>
@@ -126,7 +126,8 @@ document.addEventListener('click', async (e) => {
       const x = S.byId.get(id);
       const isDone = occ ? !!x?.occ?.[occ]?.done_at : !!x?.done_at;
       await toggleDone(b.dataset.ref, !isDone);
-      if (!isDone) toast(`Done: ${x.title}`, { label: 'Undo', run: async () => { await toggleDone(b.dataset.ref, false); refresh(); } });
+      const undo = { label: 'Undo', run: async () => { await toggleDone(b.dataset.ref, false); refresh(); refreshProgress(); } };
+      if (!isDone) { toast(`Done: ${x.title}`, undo); celebrate(b.dataset.ref, b).then((c) => c && toast(c.msg, undo)); } else refreshProgress();
       refresh();
     } else if (a === 'open') openRef(b.dataset.ref);
     else if (a === 'edit') openSheet({ item: S.byId.get(b.dataset.ref) });
@@ -183,11 +184,10 @@ document.addEventListener('keydown', (e) => {
 
 // Today: a strip with today's points and every habit's progress.
 async function todayGoals(root) {
-  const p = await api('progress').catch(() => null);
-  if (!p || (!p.habits.length && !p.recent.length)) return;
+  const p = await refreshProgress();
   const ph = root.querySelector('.ph');
-  if (!ph) return;
-  ph.insertAdjacentHTML('afterend', `<a class="tgoals" href="#/goals"><span class="tg-pts"><b>${p.today_points}</b> pts today · <b>${p.week}</b> this week</span>${p.habits.map(habitLine).join('')}</a>`);
+  if (!p || !ph || root.querySelector('.tgoals')) return;
+  ph.insertAdjacentHTML('afterend', `<a class="tgoals" href="#/goals"><span class="tg-pts"><b>${p.today_points}</b> pts today · <b>${p.week}</b> this week · level ${p.level}</span>${p.habits.map(habitLine).join('') || '<span class="muted small">Set up a habit (like gym 3× a week) and rewards to earn →</span>'}</a>`);
 }
 function overlayOn() { try { return new Set(JSON.parse(localStorage.getItem('life-overlay') || '[]')); } catch { return new Set(); } }
 const refresh = () => { render({ keepScroll: true }); notifyWidgets(); };
@@ -207,6 +207,7 @@ bindSheet();
     document.body.classList.add('ready');
     render();
     resync();
+    refreshProgress();
     // Friends' calendars that were left switched on.
     const on = [...overlayOn()].filter((id) => S.friends?.some((f) => f.id === id));
     if (on.length) { await Promise.all(on.map(loadFriend)).catch(() => {}); if (route.name === 'cal') render({ keepScroll: true }); }

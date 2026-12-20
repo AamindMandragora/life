@@ -590,4 +590,49 @@ details.edit[open] { flex-basis: 100%; }
 .linked { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--bg-2); font-size: 14px; }
 .linked svg { flex: none; }
 html { background: var(--paper); }
-body { display: flow-root; } /* stops the sign-in card's top margin from pushing the page down */
+.navpts { margin-left: auto; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); transition: transform .2s; }
+.navpts.bump { transform: scale(1.35); }
+.ptspop { position: fixed; z-index: 100; transform: translate(-50%, -4px); pointer-events: none; font-weight: 800; font-size: 15px; color: var(--ok, #2da44e); text-shadow: 0 1px 0 var(--bg); animation: ptsup 1.2s ease-out forwards; }
+.ptspop.zero { color: var(--ink-3); }
+@keyframes ptsup { 0% { opacity: 0; transform: translate(-50%, 0) scale(.7); } 15% { opacity: 1; transform: translate(-50%, -10px) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -42px) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ptspop { animation-duration: .01s; } }
+
+/* ---------- v3.2: warm paper + serif headings (the old look, without the clutter) ---------- */
+:root {
+  --paper: #f3efe7; --bg: #fffdf8; --bg-2: #f1ece2; --bg-3: #e8e1d4; --line: #e6dfd2;
+  --ink: #1f1c18; --ink-2: #5d574f; --ink-3: #958d82;
+  --accent-soft: #ece5fb;
+  --shadow: 0 1px 0 rgb(60 45 20 / .04), 0 6px 18px -10px rgb(60 45 20 / .18);
+  --shadow-up: 0 2px 4px rgb(60 45 20 / .06), 0 16px 40px -12px rgb(60 45 20 / .28);
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #141311; --bg: #1d1b18; --bg-2: #262420; --bg-3: #322e27; --line: #322e27;
+    --ink: #f0eadf; --ink-2: #b9b0a3; --ink-3: #807869; --accent-soft: #2a2145;
+    --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 8px 22px -12px rgb(0 0 0 / .6);
+  }
+}
+body { font-family: var(--sans); background: var(--paper) radial-gradient(1200px 600px at 85% -10%, color-mix(in srgb, var(--bg) 70%, transparent), transparent 70%) no-repeat fixed; }
+h1, .vhead h1, .ph h1 { font: 400 40px/1.05 var(--serif); letter-spacing: -0.01em; }
+h1.caltitle { font-style: italic; font-size: 36px; }
+.ph h1 .muted, .vhead .muted { font-family: var(--sans); }
+.login h1 { font-size: 64px; }
+.eyebrow { letter-spacing: .06em; }
+.panel, .scard, .gstat, .tgoals, .hcard, .rcard, .tablewrap, .month, .grid { border-radius: 16px; }
+.panel, .scard, .gstat, .tgoals { border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.panel h2, .sec-h h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); font-weight: 600; }
+.mnum { font: 400 18px/1 var(--serif); width: 26px; height: 26px; }
+.ghead b { font: 400 24px/1.1 var(--serif); }
+.gstat b, .sbig { font-family: var(--serif); font-weight: 400; font-size: 40px; letter-spacing: -0.01em; }
+.sbig small { font-family: var(--sans); }
+.hc-top b, .rcard b { font-weight: 600; }
+.ititle { font: 400 34px/1.1 var(--serif); }
+@media (max-width: 700px) {
+  h1, .vhead h1, .ph h1 { font-size: 32px; }
+  h1.caltitle { font-size: 28px; }
+  .gstat b, .sbig { font-size: 32px; }
+}
+@media (max-width: 760px) { body:not(.drawer) .side { box-shadow: none; } }
+.login { margin: 0 auto; padding: 18vh 24px 24px; } /* padding, not margin: a top margin here leaked out and pushed the page down */

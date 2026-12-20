@@ -110,3 +110,44 @@ export async function goalsSubmit(form) {
   }
   window.dispatchEvent(new Event('life:changed'));
 }
+
+// ---------- feedback when you finish something ----------
+export function navBadge() {
+  const el = document.getElementById('nav-pts');
+  if (!el || !S.progress) return;
+  el.textContent = S.progress.week;
+  el.hidden = false;
+}
+export async function refreshProgress() {
+  S.progress = await api('progress').catch(() => S.progress);
+  navBadge();
+  return S.progress;
+}
+function pop(anchor, text, cls = '') {
+  if (!anchor?.getBoundingClientRect) return;
+  const r = anchor.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'ptspop ' + cls;
+  el.textContent = text;
+  el.style.left = r.left + r.width / 2 + 'px';
+  el.style.top = r.top + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+}
+// Called right after a task is ticked off: shows what it scored, and any habit it just completed.
+export async function celebrate(ref, anchor) {
+  const [id, occ] = ref.split('@');
+  const before = S.progress;
+  const p = await refreshProgress();
+  if (!p) return null;
+  const e = p.recent.find((x) => x.kind === 'done' && x.item_id === id && (x.occ || '') === (occ || '') && x.status === 'ok');
+  if (!e) return null;
+  const why = (e.detail?.reasons || []).map((r) => WHY[r] || r).join(' · ');
+  pop(anchor, e.points > 0 ? '+' + e.points : '0', e.points > 0 ? '' : 'zero');
+  document.getElementById('nav-pts')?.classList.add('bump');
+  setTimeout(() => document.getElementById('nav-pts')?.classList.remove('bump'), 600);
+  const hit = before ? p.habits.find((h) => { const o = before.habits.find((b) => b.id === h.id); return o && o.count < h.target && h.count >= h.target; }) : null;
+  let msg = e.points > 0 ? `+${e.points} pts${why ? ' · ' + why : ''}` : `No points: ${why || 'not counted'}`;
+  if (hit) msg = `${hit.name} done ${hit.period === 'day' ? 'for today' : 'for the week'}! 🔥 ${hit.streak} ${hit.period === 'day' ? (hit.streak === 1 ? 'day' : 'days') : hit.streak === 1 ? 'week' : 'weeks'} · ` + msg;
+  return { msg, hit };
+}
