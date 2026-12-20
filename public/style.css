@@ -590,3 +590,4 @@ details.edit[open] { flex-basis: 100%; }
 .linked { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--bg-2); font-size: 14px; }
 .linked svg { flex: none; }
 html { background: var(--paper); }
+body { display: flow-root; } /* stops the sign-in card's top margin from pushing the page down */
