@@ -585,3 +585,8 @@ details.edit[open] { flex-basis: 100%; }
   details.add[open] { flex-basis: 100%; order: 3; }
   .sec-h { flex-wrap: wrap; }
 }
+.btn.oauth { gap: 10px; justify-content: center; background: var(--bg); border: 1px solid var(--line); color: var(--ink); font-weight: 600; padding: 11px 16px; }
+.btn.oauth:hover { background: var(--bg-2); }
+.linked { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--bg-2); font-size: 14px; }
+.linked svg { flex: none; }
+html { background: var(--paper); }

@@ -150,6 +150,27 @@ export async function ensureHandle(env, uid) {
   }
   return null;
 }
+// After an OAuth sign-in: take the account's name and a handle from it, unless you've already picked your own.
+const DEFAULT_NAME = /^(me|friend)?$/i, DEFAULT_HANDLE = /^(me|friend)0*\d*$/;
+export async function adoptProfile(env, uid, prof) {
+  const row = await env.DB.prepare('SELECT name, email FROM users WHERE id=?').bind(uid).first();
+  const name = String(prof.name || '').trim().slice(0, 40);
+  if (name && DEFAULT_NAME.test(row?.name || '')) await setName(env, uid, name);
+  if (prof.email && !row?.email) await env.DB.prepare('UPDATE users SET email=? WHERE id=?').bind(prof.email, uid).run();
+  const have = await handleOf(env, uid);
+  if (have && !DEFAULT_HANDLE.test(have)) return;
+  const local = String(prof.email || '').split('@')[0];
+  const base = (local || name).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 17).padEnd(3, '0');
+  for (let i = 0; i < 50; i++) {
+    const h = i ? base + (i + 1) : base;
+    const taken = await env.DB.prepare('SELECT user_id FROM handles WHERE handle=?').bind(h).first();
+    if (!taken || taken.user_id === uid) { await setHandle(env, uid, h); return; }
+  }
+}
+export async function loginsOf(env, uid) {
+  return (await env.DB.prepare('SELECT provider, login FROM identities WHERE user_id=? ORDER BY created_at').bind(uid).all()).results;
+}
+
 export async function setHandle(env, uid, h) {
   h = normHandle(h);
   if (!HANDLE_RE.test(h)) throw db.httpError(400, 'A handle is 3-20 letters, numbers or _');

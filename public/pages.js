@@ -162,6 +162,9 @@ export function itemPage(root, id) {
   </div>`;
 }
 
+const GLOGO = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.3 5.7c4.3-4 7-9.9 7-17.1z"/><path fill="#FBBC05" d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.8-5.8l-7.3-5.7c-2 1.4-4.7 2.3-8.5 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>';
+const PNAME = { google: 'Google', github: 'GitHub' };
+
 // ---------- settings ----------
 export async function settingsPage(root) {
   const s = S.settings;
@@ -169,6 +172,7 @@ export async function settingsPage(root) {
   const providers = await fetch('/auth/providers').then((r) => r.json()).then((d) => d.providers || []).catch(() => []);
   root.innerHTML = `<div class="page narrow"><div class="ph"><h1>Settings</h1></div>
     <section class="panel"><h2>You</h2>
+      ${(S.logins || []).map((l) => `<div class="linked">${l.provider === 'google' ? GLOGO : ''}<span>Signed in with ${PNAME[l.provider] || l.provider}${l.login ? ` as <b>${esc(l.login)}</b>` : ''}</span></div>`).join('')}
       <div class="frow"><label>Name</label><div class="fin"><input id="my-name" value="${esc(S.name || '')}" placeholder="What friends see"></div></div>
       <div class="frow"><label>Handle</label><div class="fin"><span class="muted">@</span><input id="my-handle" value="${esc(S.handle || '')}" autocapitalize="off" spellcheck="false"></div></div>
       <div class="frow"><label>Your color</label><div class="fin swatches">${PERSON_COLORS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="my-color" value="${c}" ${(S.settings.color || PERSON_COLORS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
@@ -192,7 +196,7 @@ export async function settingsPage(root) {
     <section class="panel"><h2>Data</h2><div class="row-btns"><a class="btn sm" href="#" data-act="export">Download a backup</a></div></section>
     <section class="panel"><h2>Account</h2>
       <div class="row-btns"><button class="btn sm" data-act="device">Sign in on another device</button>
-        ${providers.map((p) => `<button class="btn sm" data-act="linklogin" data-p="${p}">Use my ${p === 'github' ? 'GitHub' : 'Google'} login for this account</button>`).join('')}
+        ${providers.filter((p) => !(S.logins || []).some((l) => l.provider === p)).map((p) => `<button class="btn sm" data-act="linklogin" data-p="${p}">${p === 'google' ? GLOGO : ''}Link my ${PNAME[p]} account</button>`).join('')}
         <button class="btn sm ghost" data-act="logout">Sign out</button></div>
       <pre id="dev-out" class="tokout" hidden></pre></section>
   </div>`;
@@ -241,7 +245,7 @@ export async function loginPage(root) {
   let providers = [];
   try { providers = (await (await fetch('/auth/providers')).json()).providers || []; } catch {}
   root.innerHTML = `<div class="login"><h1>Life</h1><p class="muted">Tasks, events and everything else, in one place.</p>
-    ${providers.map((p) => `<a class="btn wide" href="/auth/${p}">Continue with ${p === 'github' ? 'GitHub' : 'Google'}</a>`).join('')}
-    <form id="login-form"><input name="token" type="password" placeholder="Or paste an API token" autocomplete="current-password" aria-label="Token"><button class="btn wide ${providers.length ? 'ghost' : 'primary'}">Continue</button></form></div>`;
-  $('#login-form').onsubmit = (e) => { e.preventDefault(); setToken(new FormData(e.target).get('token').trim()); location.reload(); };
+    ${providers.map((p) => `<a class="btn wide oauth" href="/auth/${p}">${p === 'google' ? GLOGO : ''}Continue with ${p === 'github' ? 'GitHub' : 'Google'}</a>`).join('')}
+    ${providers.length ? '' : '<form id="login-form"><input name="token" type="password" placeholder="API token" autocomplete="current-password" aria-label="Token"><button class="btn wide primary">Continue</button></form>'}</div>`;
+  if ($('#login-form')) $('#login-form').onsubmit = (e) => { e.preventDefault(); setToken(new FormData(e.target).get('token').trim()); location.reload(); };
 }

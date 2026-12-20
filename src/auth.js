@@ -4,7 +4,7 @@
 // - Optional OAuth sign-in (GitHub, Google) sets an HMAC-signed session cookie.
 // - New accounts: SIGNUP=open lets anyone in; ALLOW is a comma list of GitHub logins / Google emails that may sign up.
 
-import { readInvite, useInvite, befriend } from './social.js';
+import { readInvite, useInvite, befriend, adoptProfile } from './social.js';
 
 export const OWNER = 'owner';
 const enc = new TextEncoder();
@@ -162,6 +162,7 @@ export async function handleAuth(req, env, url) {
       await env.DB.prepare('INSERT INTO users (id,name,email,created_at) VALUES (?,?,?,?)').bind(uid, prof.name, prof.email, new Date().toISOString()).run();
     } else return page('This Life is private. Ask the owner to add you.', 403);
     await env.DB.prepare('INSERT OR REPLACE INTO identities (provider,subject,user_id,login,created_at) VALUES (?,?,?,?,?)').bind(name, prof.subject, uid, prof.login, new Date().toISOString()).run();
-  }
+  } else if (prof.login) await env.DB.prepare('UPDATE identities SET login=? WHERE provider=? AND subject=?').bind(prof.login, name, prof.subject).run();
+  await adoptProfile(env, uid, prof).catch((e) => console.log('adoptProfile', e));
   return redirect('/#/', { 'set-cookie': await sessionCookie(env, uid) });
 }

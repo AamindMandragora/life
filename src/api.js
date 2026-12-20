@@ -2,7 +2,7 @@
 import * as db from './store.js';
 import { occurrences, utcToLocal, addDay, ymdOf, isTimed, anchor, matches, relIndex, REL, KINDS } from '../public/core.js';
 import { makeToken } from './auth.js';
-import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds } from './social.js';
+import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf } from './social.js';
 import { handleGame } from './game.js';
 
 export const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -64,11 +64,11 @@ export async function handleApi(req, env, url, uid) {
   if (game) return game;
   const social = await handleSocial(req, env, url, uid, res, id, sub);
   if (social) return social;
-  if (res === 'me') return json({ user: uid, name: await userName(env, uid), handle: await ensureHandle(env, uid) });
+  if (res === 'me') return json({ user: uid, name: await userName(env, uid), handle: await ensureHandle(env, uid), logins: await loginsOf(env, uid) });
   if (res === 'all' && m === 'GET') {
     const all = await db.loadAll(env, uid);
-    const [name, handle, friends, requests] = await Promise.all([userName(env, uid), ensureHandle(env, uid), friendsOf(env, uid), requestsOf(env, uid)]);
-    return json({ ...all, settings: publicSettings(all.settings), user: uid, name, handle, friends, requests, now: await localNow(env, uid, all.settings) });
+    const [name, handle, friends, requests, logins] = await Promise.all([userName(env, uid), ensureHandle(env, uid), friendsOf(env, uid), requestsOf(env, uid), loginsOf(env, uid)]);
+    return json({ ...all, settings: publicSettings(all.settings), user: uid, name, handle, friends, requests, logins, now: await localNow(env, uid, all.settings) });
   }
 
   if (res === 'items') {
