@@ -39,7 +39,11 @@ export async function api(path, opts = {}) {
     headers: { ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}), 'x-life': '1', 'content-type': 'application/json', ...(opts.headers || {}) },
     body: opts.body !== undefined && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
   });
-  if (r.status === 401) throw new AuthError('unauthorized');
+  if (r.status === 401) {
+    // A saved key that no longer works: forget it and try once more on the sign-in session (cookie), if there is one.
+    if (TOKEN && !opts._retry) { setToken(null); return api(path, { ...opts, _retry: true }); }
+    throw new AuthError('unauthorized');
+  }
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
   if (!r.ok) throw new Error(data?.error || r.statusText);
   return data;

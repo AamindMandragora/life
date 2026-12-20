@@ -52,7 +52,8 @@ export async function apiUser(req, env) {
   if (tok) {
     if (safeEq(tok, env.APP_TOKEN)) return { uid: OWNER, via: 'app_token' };
     const uid = await tokenUser(env, tok, 'api');
-    return uid ? { uid, via: 'token' } : null;
+    if (uid) return { uid, via: 'token' };
+    // A stale or wrong key must not hide a valid sign-in session, so fall through to the cookie.
   }
   const s = await readSession(req, env);
   if (!s) return null;
@@ -135,8 +136,14 @@ export async function handleAuth(req, env, url) {
     method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: P.id(env), client_secret: P.secret(env), code: url.searchParams.get('code') || '', redirect_uri: cb, grant_type: 'authorization_code' }),
   });
-  const at = (await tr.json().catch(() => ({}))).access_token;
-  if (!at) return page('Sign-in failed.');
+  const tj = await tr.json().catch(() => ({}));
+  const at = tj.access_token;
+  if (!at) {
+    const err = String(url.searchParams.get('error') || tj.error || 'no token');
+    const hint = { invalid_client: 'Google says the client secret (or ID) is wrong. Re-set GOOGLE_CLIENT_SECRET.', redirect_uri_mismatch: `Add ${cb} as a redirect URI on the OAuth client.`, invalid_grant: 'That sign-in code expired or was already used. Try again.', access_denied: 'Sign-in was cancelled, or this Google account is not a test user on the OAuth consent screen.' }[err] || '';
+    console.log('oauth failed', name, err, tj.error_description || '');
+    return page(`Sign-in failed: <b>${err.replace(/[<>&]/g, '')}</b>${tj.error_description ? ' (' + String(tj.error_description).replace(/[<>&]/g, '') + ')' : ''}. ${hint}`);
+  }
   const prof = await P.profile(at);
   let row = await env.DB.prepare('SELECT user_id FROM identities WHERE provider=? AND subject=?').bind(name, prof.subject).first();
   let uid = row?.user_id;
