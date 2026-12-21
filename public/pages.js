@@ -1,5 +1,5 @@
 // Today, tag pages, item pages, settings, sign-in.
-import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, ACCENTS, applyAccent } from '/ui.js';
+import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, applyAccent } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
 import { friendsPanel, PERSON_COLORS } from '/together.js';
@@ -141,14 +141,40 @@ export function tagPage(root, path) {
 }
 
 // Page settings: label, color, and typed fields that items under this tag get.
-// Settings → Look: preview the highlight as you drag, save when you let go.
-document.addEventListener('input', (e) => { if (e.target.id === 'accent-pick') applyAccent(e.target.value); });
+// Your color: previews as you drag, saves when you let go. It's your highlight and what friends see.
+document.addEventListener('input', (e) => { if (e.target.id === 'my-color-pick') applyAccent(e.target.value); });
 document.addEventListener('change', async (e) => {
-  const c = e.target.id === 'accent-pick' ? e.target.value : e.target.name === 'accent' ? e.target.value : null;
+  const c = e.target.id === 'my-color-pick' || e.target.name === 'my-color' ? e.target.value : null;
   if (!c) return;
-  applyAccent(c); S.settings.accent = c;
-  await saveSetting('accent', c).catch((err) => toast(err.message));
+  if (e.target.id === 'my-color-pick') document.querySelectorAll('input[name=my-color]').forEach((r) => (r.checked = r.value === c));
+  else { const pk = document.getElementById('my-color-pick'); if (pk) pk.value = c; }
+  applyAccent(c);
+  try { const r = await api('me', { method: 'PUT', body: { color: c } }); S.settings.color = r.color; window.dispatchEvent(new Event('life:nav')); } catch (err) { toast(err.message); }
 });
+// Settings → iPhone. Each route gets a key of its own ("iPhone widget"), made once per visit and built into what you install.
+let iosKey = null;
+const widgetKey = async () => (iosKey ||= (await api('tokens', { method: 'POST', body: { scope: 'api', label: 'iPhone widget' } })).token);
+async function scriptableSource() {
+  const s = await (await fetch('/ios/life-widget.js')).text();
+  return s.replace('__BASE__', location.origin).replace("args.widgetParameter || ''", `args.widgetParameter || '${await widgetKey()}'`);
+}
+export async function iosAction(a) {
+  if (a === 'ios-scriptable') {
+    const file = JSON.stringify({ always_run_in_app: false, icon: { color: 'deep-purple', glyph: 'calendar-alt' }, name: 'Life', script: await scriptableSource(), share_sheet_inputs: [] });
+    const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
+    const l = document.createElement('a'); l.href = url; l.download = 'Life.scriptable'; l.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('Downloaded. Open it to add it to Scriptable.');
+  } else if (a === 'ios-copy') {
+    // Safari only lets a tap write the clipboard right away, so hand it the text as a promise.
+    const text = scriptableSource();
+    const done = typeof ClipboardItem !== 'undefined'
+      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })])
+      : text.then((t) => navigator.clipboard.writeText(t));
+    await done.then(() => toast('Copied. In Scriptable, tap + and paste.'), () => toast('Could not copy here.'));
+  } else if (a === 'ios-connect') {
+    location.href = `lifeapp://connect?server=${encodeURIComponent(location.origin)}&key=${encodeURIComponent(await widgetKey())}`;
+  }
+}
 export function tagSettings(top) {
   const d = $('#sheet');
   const cfg = { ...tagCfg(top) };
@@ -224,18 +250,24 @@ export async function settingsPage(root) {
       ${(S.logins || []).map((l) => `<div class="linked">${l.provider === 'google' ? GLOGO : ''}<span>Signed in with ${PNAME[l.provider] || l.provider}${l.login ? ` as <b>${esc(l.login)}</b>` : ''}</span></div>`).join('')}
       <div class="frow"><label>Name</label><div class="fin"><input id="my-name" value="${esc(S.name || '')}" placeholder="What friends see"></div></div>
       <div class="frow"><label>Handle</label><div class="fin"><span class="muted">@</span><input id="my-handle" value="${esc(S.handle || '')}" autocapitalize="off" spellcheck="false"></div></div>
-      <div class="frow"><label>Your color</label><div class="fin swatches">${PERSON_COLORS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="my-color" value="${c}" ${(S.settings.color || PERSON_COLORS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
-      <p class="muted small">Friends see you in this color on Together and on their calendar.</p>
+      <div class="frow"><label>Your color</label><div class="fin swatches">${PERSON_COLORS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="my-color" value="${c}" ${(S.settings.color || PERSON_COLORS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}
+        <label class="picker" title="Any color"><input type="color" id="my-color-pick" value="${esc(S.settings.color || PERSON_COLORS[0])}"><span>Custom</span></label></div></div>
+      <p class="muted small">Your highlight color in the app, and how friends see you on Together and their calendar.</p>
       <div class="row-btns"><button class="btn sm primary" data-act="rename">Save</button></div></section>
-    <section class="panel"><h2>Look</h2>
-      <div class="frow"><label>Highlight</label><div class="fin swatches">${ACCENTS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="accent" value="${c}" ${(s.accent || ACCENTS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}
-        <label class="picker" title="Any color"><input type="color" id="accent-pick" value="${esc(s.accent || ACCENTS[0])}"><span>Custom</span></label></div></div>
-      <p class="muted small">Used for today, the current page, points and anything you've earned.</p></section>
     ${friendsPanel()}
-    <section class="panel"><h2>iPhone widget</h2>
-      <p class="muted small">Life on your home screen, through the free <a href="https://scriptable.app" target="_blank" rel="noopener">Scriptable</a> app.</p>
-      <ol class="steps"><li>Install Scriptable, open it, tap + and paste the script (copy it below).</li><li>Make an API key under <b>API keys</b> below and copy it.</li><li>On your home screen, add a Scriptable widget (small or medium). Long-press it → Edit Widget → Script: the one you made, Parameter: the key.</li></ol>
-      <div class="row-btns"><button class="btn sm primary" data-act="copyios">Copy script</button><a class="btn sm ghost" href="/ios/life-widget.js" target="_blank">View it</a></div></section>
+    <section class="panel" id="iphone"><h2>iPhone</h2>
+      <div class="ios-opts">
+        <div class="ios-opt"><h3>Easiest: Scriptable</h3><p class="muted small">No computer, nothing to sideload. A free app that runs Life as a home-screen widget.</p>
+          <ol class="steps"><li><a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Get Scriptable</a> from the App Store.</li>
+            <li>On your iPhone, tap <button class="link" data-act="ios-scriptable">Add Life to Scriptable</button>, then open the download. Your key is already in it.</li>
+            <li>Long-press your home screen → + → Scriptable → Add. Tap the widget and pick <b>Life</b>.</li></ol>
+          <p class="muted small">Download didn't open? <button class="link" data-act="ios-copy">Copy the script</button> and paste it into a new Scriptable script.</p></div>
+        <div class="ios-opt"><h3>Or: the Life app</h3><p class="muted small">A real app with its own widget (small, medium, lock screen). Needs <a href="https://sidestore.io" target="_blank" rel="noopener">SideStore</a> or <a href="https://altstore.io" target="_blank" rel="noopener">AltStore</a> on your phone (one-time setup).</p>
+          <ol class="steps"><li>Add the Life source: <a class="link" href="sidestore://source?url=https%3A%2F%2Fgithub.com%2FAamindMandragora%2Flife%2Freleases%2Fdownload%2Fios-latest%2Faltstore.json">SideStore</a> · <a class="link" href="altstore://source?url=https%3A%2F%2Fgithub.com%2FAamindMandragora%2Flife%2Freleases%2Fdownload%2Fios-latest%2Faltstore.json">AltStore</a>. Install Life from it.</li>
+            <li>Tap <button class="link" data-act="ios-connect">Connect the app</button>. It opens Life and signs it and the widget in.</li>
+            <li>Long-press your home screen → + → Life.</li></ol>
+          <p class="muted small">Updates show up in SideStore/AltStore. With a free Apple ID they re-sign the app every 7 days on their own.</p></div>
+      </div></section>
     <section class="panel"><h2>Calendar</h2>
       <div class="frow"><label>Week starts</label><div class="fin"><select data-set="week_start"><option value="0" ${Number(s.week_start ?? 0) === 0 ? 'selected' : ''}>Sunday</option><option value="1" ${Number(s.week_start) === 1 ? 'selected' : ''}>Monday</option></select></div></div>
       <div class="frow"><label>Clock</label><div class="fin"><select data-set="clock"><option value="12">12-hour</option><option value="24" ${s.clock === '24' ? 'selected' : ''}>24-hour</option></select></div></div>
@@ -280,9 +312,8 @@ export async function settingsAction(a, b) {
   } else if (a === 'rename') {
     const name = $('#my-name').value.trim(), handle = $('#my-handle').value.trim();
     if (!name) return toast('Your name cannot be empty');
-    const color = document.querySelector('input[name=my-color]:checked')?.value;
-    const r = await api('me', { method: 'PUT', body: { name, handle, color } });
-    S.name = r.name; S.handle = r.handle; S.settings.color = r.color; toast('Saved');
+    const r = await api('me', { method: 'PUT', body: { name, handle } });
+    S.name = r.name; S.handle = r.handle; toast('Saved');
     window.dispatchEvent(new Event('life:changed'));
   } else if (a === 'device') {
     // A fresh token as a sign-in link: open it on the other device (it is saved there and removed from the address).

@@ -62,7 +62,7 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | PUT / DELETE | `/views/:id` | |
 | GET / POST | `/widgets` | `{name, code, config: {place: "home" | "tag:<path>", height}}` |
 | PUT / DELETE | `/widgets/:id` | |
-| GET | `/settings` · PUT `/settings/:key` | body is JSON. `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done`, `accent` (#rrggbb highlight color) |
+| GET | `/settings` · PUT `/settings/:key` | body is JSON. `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done` |
 | GET / POST | `/tokens` | `{scope: api|feed|mcp, label}`, returns the token once |
 | DELETE | `/tokens/:id` | |
 | GET | `/export` · POST `/import` | backup and restore |
@@ -73,7 +73,7 @@ Friends see each other's items read-only. Items under a tag whose config has `pr
 
 | Method | Path | |
 |---|---|---|
-| PUT | `/me` | `{name, handle}`: the name friends see and your unique @handle (3-20 of a-z 0-9 _) |
+| PUT | `/me` | `{name, handle, color}`: the name friends see, your unique @handle (3-20 of a-z 0-9 _), and your color (#rrggbb: your highlight, and how friends see you) |
 | GET | `/requests` | friend requests: `{incoming, outgoing}` |
 | POST | `/requests` | `{handle}`: ask someone to be friends (if they already asked you, you're friends now) |
 | POST | `/requests/:id/accept` | accept a request |

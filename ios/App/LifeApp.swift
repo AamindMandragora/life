@@ -1,0 +1,89 @@
+import SwiftUI
+import WebKit
+import WidgetKit
+
+// The app is Life itself in a web view, signed in with your key. Life's Settings → iPhone → "Connect the app"
+// opens lifeapp://connect?server=…&key=…, which saves both for the widget and signs the web view in.
+@main
+struct LifeApp: App {
+    @State private var url = LifeApp.home()
+    @State private var note: String?
+
+    static func home(signIn: Bool = false) -> URL {
+        let base = Shared.server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if signIn, !Shared.key.isEmpty, let u = URL(string: base + "/#/?token=" + Shared.key) { return u }
+        return URL(string: base + "/#/") ?? URL(string: Shared.defaultServer)!
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ZStack(alignment: .bottom) {
+                WebView(url: url, onConnect: connect)
+                    .ignoresSafeArea(edges: .bottom)
+                if let note {
+                    Text(note)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Color.black).foregroundColor(.white)
+                        .padding(.bottom, 40)
+                        .transition(.opacity)
+                }
+            }
+            .onOpenURL(perform: connect)
+        }
+    }
+
+    private func connect(_ link: URL) {
+        guard link.scheme == "lifeapp", link.host == "connect",
+              let q = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems else { return }
+        if let s = q.first(where: { $0.name == "server" })?.value, !s.isEmpty { Shared.server = s }
+        if let k = q.first(where: { $0.name == "key" })?.value, !k.isEmpty { Shared.key = k }
+        WidgetCenter.shared.reloadAllTimelines()
+        url = LifeApp.home(signIn: true)
+        withAnimation { note = "Connected. Add the Life widget from your home screen." }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { note = nil } }
+    }
+}
+
+struct WebView: UIViewRepresentable {
+    let url: URL
+    let onConnect: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onConnect: onConnect) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = true
+        view.load(URLRequest(url: url))
+        context.coordinator.loaded = url
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        if context.coordinator.loaded != url {
+            context.coordinator.loaded = url
+            view.load(URLRequest(url: url))
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let onConnect: (URL) -> Void
+        var loaded: URL?
+        init(onConnect: @escaping (URL) -> Void) { self.onConnect = onConnect }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let target = action.request.url else { return decisionHandler(.allow) }
+            if target.scheme == "lifeapp" { onConnect(target); return decisionHandler(.cancel) }
+            // Links to other sites (and Google sign-in) open in Safari; Life stays in the app.
+            let home = URL(string: Shared.server)?.host
+            if action.navigationType == .linkActivated, target.host != home {
+                UIApplication.shared.open(target)
+                return decisionHandler(.cancel)
+            }
+            decisionHandler(.allow)
+        }
+    }
+}

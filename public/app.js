@@ -4,11 +4,11 @@ import { sharedPage, shareDialog } from '/share.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
-import { homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
+import { iosAction, homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
 import { widgetsPage, widgetEditor, notifyWidgets } from '/widgets.js';
 import { resync } from '/notify.js';
 import { goalsPage, goalsAction, goalsSubmit, habitLine, celebrate, refreshProgress } from '/goals.js';
-import { togetherPage, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
+import { togetherPage, PERSON_COLORS, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
 
 const view = $('#view');
 let route = { name: 'home' };
@@ -170,7 +170,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'jump') { e.preventDefault(); document.getElementById(b.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (a === 'menu') document.body.classList.toggle('drawer');
     else if (a === 'sidehide') toggleSide();
-    else if (a === 'copyios') { const s = (await (await fetch('/ios/life-widget.js')).text()).replace('__BASE__', location.origin); await navigator.clipboard.writeText(s).then(() => toast('Script copied. Paste it into Scriptable.'), () => toast('Could not copy. Open "View it" and copy from there.')); }
+    else if (a.startsWith('ios-')) await iosAction(a);
     else if (a === 'tcaret') { e.preventDefault(); e.stopPropagation(); const s = treeOpen(), t = b.dataset.t; s.has(t) ? s.delete(t) : s.add(t); localStorage.setItem('life-tree', JSON.stringify([...s])); nav(); }
     else if (a === 'share') shareDialog(b.dataset.kind, b.dataset.ref, b.dataset.label || 'this');
     else if (a === 'invite') await makeInvite();
@@ -223,7 +223,7 @@ const refresh = () => { render({ keepScroll: true }); notifyWidgets(); };
 window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });
 window.addEventListener('life:changed', refresh);
 window.addEventListener('life:nav', () => nav());
-window.addEventListener('life:reload', async () => { await loadAll(); applyAccent(S.settings.accent); refresh(); });
+window.addEventListener('life:reload', async () => { await loadAll(); applyAccent(S.settings.color || PERSON_COLORS[0]); refresh(); });
 // Stay fresh when you come back to the tab (another device may have changed things).
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.loaded && !$('#sheet').open) { await loadAll().catch(() => {}); refresh(); } });
 setInterval(() => { if (route.name === 'cal' || route.name === 'home') { if (!$('#sheet').open && !document.querySelector('.dragging')) refresh(); } }, 5 * 60000);
@@ -233,7 +233,7 @@ bindSheet();
   const join = location.hash.match(/^#\/join\/([0-9a-f]{32})/);
   try {
     await loadAll();
-    applyAccent(S.settings.accent);
+    applyAccent(S.settings.color || PERSON_COLORS[0]);
     document.body.classList.add('ready');
     render();
     resync();

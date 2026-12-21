@@ -1,7 +1,7 @@
 // Life on your iPhone home screen, through the free Scriptable app (scriptable.app).
-// Setup: Settings → iPhone widget in Life explains it. In short: paste this into a new Scriptable script,
-// add a Scriptable widget to your home screen, long-press it → Edit Widget → Script: this one,
-// Parameter: an API key from Life (Settings → API keys). Small and medium sizes both work.
+// Get it from Life → Settings → iPhone → "Add Life to Scriptable": that copy has your server and key filled in.
+// Then add a Scriptable widget to your home screen and pick "Life". Small and medium sizes both work.
+// (A widget Parameter, if you set one, is used as the key instead.)
 const BASE = '__BASE__';
 const TOKEN = args.widgetParameter || '';
 

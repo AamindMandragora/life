@@ -24,8 +24,7 @@ const ICONS = {
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>',
 };
-// Your highlight color (Settings → Look). The softer tints are mixed from it in style.css.
-export const ACCENTS = ['#5b2bff', '#0a84ff', '#00a37a', '#e5484d', '#f76b15', '#d6409f', '#0b0b0f'];
+// Your color (Settings → You) is also your highlight. The softer tints are mixed from it in style.css.
 export function applyAccent(c) {
   const ok = typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
   document.documentElement.style.setProperty('--accent-user', ok ? c : '');

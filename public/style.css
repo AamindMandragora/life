@@ -2,7 +2,7 @@
 :root {
   --paper: #ffffff; --bg: #ffffff; --bg-2: #f4f4f6; --bg-3: #e9e9ee; --line: #e4e4ea; --rule: #0b0b0f;
   --ink: #0b0b0f; --ink-2: #55555f; --ink-3: #9a9aa5;
-  --accent: var(--accent-user, #5b2bff); --accent-ink: #ffffff;
+  --accent: var(--accent-user, #7047eb); --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, var(--accent) 8%, var(--paper));
   --hi: color-mix(in srgb, var(--accent) 17%, var(--paper)); --hi-ink: color-mix(in srgb, var(--accent) 70%, var(--ink));
   --warn: #e5372a; --danger: var(--warn); --ok: #12935a;
@@ -20,7 +20,7 @@
   :root {
     --paper: #0a0a0c; --bg: #0a0a0c; --bg-2: #151518; --bg-3: #202026; --line: #26262d; --rule: #f4f4f6;
     --ink: #f4f4f6; --ink-2: #a3a3ad; --ink-3: #66666f;
-    --accent: color-mix(in oklab, var(--accent-user, #5b2bff) 72%, white); --warn: #ff6a5c; --ok: #3ccf8e;
+    --accent: color-mix(in oklab, var(--accent-user, #7047eb) 72%, white); --warn: #ff6a5c; --ok: #3ccf8e;
     --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--paper));
     --hi: color-mix(in srgb, var(--accent) 26%, var(--paper)); --hi-ink: color-mix(in srgb, var(--accent) 60%, white);
     --shadow-up: 0 24px 64px -20px rgb(0 0 0 / .8);
@@ -694,3 +694,7 @@ button.pwhy.add:hover { opacity: 1; text-decoration: underline; text-underline-o
   .shared-note { padding: 8px 18px; }
 }
 .steps { margin: 4px 0 14px; padding-left: 20px; color: var(--ink-2); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.ios-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.ios-opt h3 { margin-top: 0; color: var(--ink); }
+.ios-opt .link { font-size: inherit; }
+@media (max-width: 760px) { .ios-opts { grid-template-columns: 1fr; gap: 8px; } }

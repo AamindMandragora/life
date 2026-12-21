@@ -17,6 +17,10 @@ An append-only `ledger`, scored from the server clock so it can't be backdated. 
 
 "Ink": white paper, black type, hairline rules, square corners, one violet accent and a pale violet highlight for things you earned. Instrument Serif for page titles and big numbers, Inter for everything else. Each page has its own layout: Today has a masthead and timeline, Goals a scoreboard rail, Together a head-to-head split, tag pages a band in the tag's color.
 
+## iPhone
+
+Two routes, both set up from Settings → iPhone. **Scriptable** (`public/ios/life-widget.js`): a one-tap download with your server and key built in. **The Life app** (`ios/`): a SwiftUI wrapper around the web app plus a WidgetKit widget. GitHub Actions (`.github/workflows/ios.yml`) builds an unsigned IPA and an AltStore/SideStore source into the `ios-latest` release, and SideStore/AltStore sign it on the phone. "Connect the app" opens `lifeapp://connect` to hand the app a key.
+
 ## Files
 
 `public/core.js` (pure model shared by Worker and app), `src/store.js` (D1 and validation), `src/api.js`, `src/game.js`, `src/social.js`, `src/auth.js`, `src/mcp.js`, `src/feed.js`, `src/reminders.js`. App: `public/app.js` (shell and routes), `ui.js` (state and helpers), `sheet.js` (editor), `cal.js`, `views.js`, `pages.js`, `goals.js`, `together.js`, `widgets.js`. Tests: `tests/e2e`.

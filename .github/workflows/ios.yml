@@ -1,0 +1,73 @@
+# Builds the iPhone app (ios/) into an unsigned Life.ipa and publishes it, with an AltStore/SideStore source,
+# to the "ios-latest" release. SideStore or AltStore signs it on your phone with your own Apple ID.
+name: iPhone app
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: ios, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: brew install xcodegen ldid
+      - name: app icon
+        run: sips -z 1024 1024 public/icons/icon-maskable.png --out ios/App/Assets.xcassets/AppIcon.appiconset/icon.png
+      - name: project
+        run: cd ios && xcodegen generate
+      - name: build
+        run: |
+          cd ios
+          xcodebuild -project Life.xcodeproj -scheme Life -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/Life.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} | tail -40
+          test -d build/Life.xcarchive/Products/Applications/Life.app
+      - name: package
+        run: |
+          cd ios
+          APP=build/Life.xcarchive/Products/Applications/Life.app
+          # Embed the app-group entitlement so the widget can read what the app saved (SideStore/AltStore keep it when signing).
+          ldid -SWidget/LifeWidget.entitlements "$APP/PlugIns/LifeWidget.appex/LifeWidget"
+          ldid -SApp/Life.entitlements "$APP/Life"
+          rm -rf out && mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          (cd out && zip -qry ../Life.ipa Payload)
+          SIZE=$(stat -f%z Life.ipa)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          REL="https://github.com/${{ github.repository }}/releases/download/ios-latest"
+          VER="1.${{ github.run_number }}"
+          cat > altstore.json <<EOF
+          {
+            "name": "Life",
+            "identifier": "com.life.source",
+            "subtitle": "Your day on your home screen",
+            "sourceURL": "$REL/altstore.json",
+            "iconURL": "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/public/icons/icon-512.png",
+            "tintColor": "7047eb",
+            "apps": [{
+              "name": "Life",
+              "bundleIdentifier": "com.life.app",
+              "developerName": "Life",
+              "subtitle": "Tasks, calendar, points, and a widget",
+              "localizedDescription": "Life in an app, signed in, plus a home-screen widget with today's date, points, what's due and what's next.",
+              "iconURL": "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/public/icons/icon-512.png",
+              "tintColor": "7047eb",
+              "version": "$VER", "versionDate": "$DATE", "downloadURL": "$REL/Life.ipa", "size": $SIZE,
+              "versions": [{ "version": "$VER", "buildVersion": "${{ github.run_number }}", "date": "$DATE", "downloadURL": "$REL/Life.ipa", "size": $SIZE, "minOSVersion": "17.0" }],
+              "appPermissions": { "entitlements": ["com.apple.security.application-groups"], "privacy": {} }
+            }],
+            "news": []
+          }
+          EOF
+          python3 -m json.tool altstore.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: Life-ipa, path: ios/Life.ipa }
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --title "Life for iPhone" --prerelease --notes "Install from Life → Settings → iPhone (SideStore or AltStore). Rebuilt on every change to ios/."
+          gh release upload ios-latest ios/Life.ipa ios/altstore.json --clobber
