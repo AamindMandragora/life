@@ -34,7 +34,29 @@ const taskRow = (x, opts = {}) => {
 };
 
 // ---------- Today ----------
-const greet = () => { const h = new Date().getHours(); const n = (S.name || '').split(' ')[0]; return (h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (n && n !== 'Me' ? ', ' + n : ''); };
+// The Today headline: a little cheeky, and about your actual day. Picks one line per day part so it doesn't flicker.
+function headline({ overdue, left, done, evs, t }) {
+  const h = new Date().getHours();
+  const dow = new Date(t + 'T12:00').getDay();
+  const n = (S.name || '').split(' ')[0];
+  const name = n && n !== 'Me' ? n : 'friend';
+  const pools = [];
+  if (h < 5) pools.push(['It’s late. The tasks will still be here at 9.', `Go to bed, ${name}.`, 'Nothing good gets done after 2am. Except this, apparently.']);
+  if (overdue >= 5) pools.push([`${overdue} things are judging you.`, `${overdue} overdue. Bold strategy.`, 'The backlog has formed a union.']);
+  else if (overdue > 0) pools.push([overdue === 1 ? 'One thing is giving you a look.' : `${overdue} things are giving you a look.`, `Overdue: ${overdue}. Denial: optional.`, 'The past called. It wants its tasks done.']);
+  if (left === 0 && done > 0) pools.push(['Look at you, finishing things.', 'Today: handled. Suspiciously so.', `All done. Go touch grass, ${name}.`]);
+  if (left === 0 && done === 0 && !evs) pools.push(['Suspiciously free.', 'A blank page. Terrifying.', 'Nothing due. Make something up.']);
+  if (evs >= 4) pools.push(['A busy one. Hydrate.', `${evs} things on the calendar. Pace yourself.`]);
+  if (dow === 1) pools.push(['Monday. Again.', 'New week, same you. Upgrade pending.']);
+  if (dow === 5) pools.push(['It’s Friday. Lower your standards accordingly.', 'Friday: finish one thing and call it a week.']);
+  if (dow === 0 || dow === 6) pools.push(['Weekend mode, mostly.', 'Rest is productive too. Within reason.']);
+  if (h < 12) pools.push(['Coffee first. Then greatness.', 'The day is young. Make it work.', `Morning, ${name}. Let’s not waste it.`]);
+  else if (h < 17) pools.push(['The afternoon slump is a myth. Mostly.', 'Halfway there. Probably.', `Still time to win today, ${name}.`]);
+  else pools.push(['Evening. One more thing?', 'The day’s not over until the checkbox says so.', `Wind down, ${name}. Or don’t.`]);
+  const lines = pools.slice(0, 2).flat(); // the two most relevant moods
+  const seed = [...(t + Math.floor(h / 6))].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return lines[seed % lines.length];
+}
 export function homePage(root) {
   const t = today();
   const occs = occurrences(S.items, t, addDay(t, 1));
@@ -46,14 +68,17 @@ export function homePage(root) {
   const now = nowLocal();
   const next = evs.find((o) => !o.allDay && o.end > now);
   const ws = widgetsFor('home');
-  root.innerHTML = `<div class="page">
-    <div class="ph"><div><div class="eyebrow">${esc(fmtDay(t, { long: true }))}</div><h1>${greet()}</h1></div></div>
+  const d = new Date(t + 'T12:00');
+  const doneToday = dueToday.filter((o) => o.done).length;
+  const line = headline({ overdue: overdue.length, left: dueToday.length - doneToday, done: doneToday, evs: evs.length, t });
+  root.innerHTML = `<div class="page today">
+    <header class="mast"><div class="mast-day">${d.getDate()}</div><div class="mast-r"><div class="mast-when">${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</span></div><h1>${esc(line)}</h1></div></header>
     ${next ? `<p class="lede">${next.start <= now ? 'Now' : 'Next'}: <b>${esc(next.x.title)}</b> <span class="muted">${next.start <= now ? 'until ' + fmtTime(next.end.slice(11)) : 'at ' + fmtTime(next.start.slice(11))}</span></p>` : ''}
-    <div class="cols2">
-      <section class="panel"><h2>Schedule</h2>${evs.map(evRow).join('') || '<p class="muted">Nothing scheduled.</p>'}
+    <div class="today-grid">
+      <section class="panel tl"><h2>Schedule</h2>${evs.map(evRow).join('') || '<p class="muted">Nothing scheduled.</p>'}
         ${tomorrow.length ? `<h3 class="sub">Tomorrow</h3>${tomorrow.map(evRow).join('')}` : ''}
         <button class="btn sm ghost" data-act="new" data-kind="event" data-start="${t}">+ Event</button></section>
-      <section class="panel"><h2>To do</h2>
+      <section class="panel td"><h2>To do</h2>
         ${overdue.length ? `<h3 class="sub warn">Overdue</h3>${overdue.map((x) => taskRow(x, { warn: true, when: fmtDay(x.due.slice(0, 10)) })).join('')}` : ''}
         <h3 class="sub">Due today</h3>${dueToday.map((o) => taskRow(o.x, { ref: o.ref, done: o.done, when: isTimed(o.start) ? fmtTime(o.start.slice(11)) : '' })).join('') || '<p class="muted small">Nothing due today.</p>'}
         ${soon.length ? `<h3 class="sub">Next 7 days</h3>${soon.map((x) => taskRow(x)).join('')}` : ''}

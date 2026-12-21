@@ -186,7 +186,7 @@ document.addEventListener('keydown', (e) => {
 // Today: a strip with today's points and every habit's progress.
 async function todayGoals(root) {
   const p = await refreshProgress();
-  const ph = root.querySelector('.ph');
+  const ph = root.querySelector('.mast, .ph');
   if (!p || !ph || root.querySelector('.tgoals')) return;
   ph.insertAdjacentHTML('afterend', `<a class="tgoals" href="#/goals"><span class="tg-pts"><b>${p.today_points}</b> pts today · <b>${p.week}</b> this week · level ${p.level}</span>${p.habits.map(habitLine).join('') || '<span class="muted small">Set up a habit (like gym 3× a week) and rewards to earn →</span>'}</a>`);
 }
