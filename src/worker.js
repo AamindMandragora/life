@@ -6,7 +6,7 @@ import { utcToLocal } from '../public/core.js';
 import { handleMcp } from './mcp.js';
 import { handleApi, json } from './api.js';
 import * as db from './store.js';
-import { apiUser, pathUser, handleAuth } from './auth.js';
+import { apiUser, pathUser, pushUser, handleAuth } from './auth.js';
 import { handleJoin } from './social.js';
 import { settle, nudges } from './game.js';
 
@@ -132,6 +132,16 @@ export default {
         return handleMcp(req, env, uid);
       }
       if (p.startsWith('/auth/')) return handleAuth(req, env, url);
+      if (p.startsWith('/api/pushcal/') && req.method === 'POST') {
+        // Calendars Life can't read by link (e.g. work Google calendars) are pushed here by an Apps Script: {events: [{title, start, end, allDay, location}]}.
+        const uid = await pushUser(req, env);
+        if (!uid) return json({ error: 'unauthorized' }, 401);
+        const name = decodeURIComponent(p.slice('/api/pushcal/'.length)).slice(0, 60);
+        const { events = [] } = await req.json();
+        const clean = events.slice(0, 1500).map((e) => ({ title: String(e.title || '(busy)').slice(0, 200), start: String(e.start || ''), end: e.end ? String(e.end) : null, allDay: !!e.allDay, location: e.location ? String(e.location).slice(0, 200) : null })).filter((e) => /^\d{4}-\d{2}-\d{2}/.test(e.start));
+        await db.putSetting(env, uid, 'pushcal:' + name, { updated: new Date().toISOString(), events: clean });
+        return json({ ok: true, events: clean.length });
+      }
       if (p === '/api' || p.startsWith('/api/')) {
         if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
         return withCors(await api(req, env, url));

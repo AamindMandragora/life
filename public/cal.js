@@ -3,11 +3,13 @@ import { S, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, mont
 import { occurrences, weekStartOf, minutesBetween, dayDiff, matches } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { overlayItems, foreignSheet, personColor } from '/together.js';
+import { extSheet } from '/extcal.js';
 
 // Friends' items carry _who; they show in their person's color and are read-only.
-const theirs = (x) => !!x._who;
-const colorOf = (x) => { if (!theirs(x)) return itemColor(x); const i = Math.max(0, (S.friends || []).findIndex((f) => f.id === x._who)); return personColor(i + 1, S.friends?.[i]); };
-const whoTag = (x) => (theirs(x) ? `<b class="who">${esc((x._whoName || '?').slice(0, 1))}</b> ` : '');
+// Linked-calendar events carry _ext (the calendar's name) and their calendar's color.
+const theirs = (x) => !!x._who || !!x._ext;
+const colorOf = (x) => { if (x._ext || !theirs(x)) return itemColor(x); const i = Math.max(0, (S.friends || []).findIndex((f) => f.id === x._who)); return personColor(i + 1, S.friends?.[i]); };
+const whoTag = (x) => (x._who ? `<b class="who">${esc((x._whoName || '?').slice(0, 1))}</b> ` : '');
 
 const HOUR = 48; // px per hour in the week/day grid
 const SNAP = 15;
@@ -36,7 +38,7 @@ export function calTitle(mode, date) {
   return `${a.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${b.toLocaleDateString(undefined, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${b.getFullYear()}`;
 }
 
-const visible = (filter) => [...S.items.filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info')];
+const visible = (filter) => [...S.items.filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info'), ...(filter ? [] : S.ext || [])];
 // Occurrences that touch day d.
 const onDay = (occs, d) => occs.filter((o) => o.start.slice(0, 10) <= d && (o.end ? (isTimed(o.end) ? addMin(o.end, -1) : o.end).slice(0, 10) >= d || o.start.slice(0, 10) === d : o.start.slice(0, 10) === d));
 
@@ -148,11 +150,12 @@ export function dayAside(d) {
 }
 
 // ---------- interactions ----------
-const refItem = (ref) => { const [id, occ] = ref.split('@'); return { x: S.byId.get(id) || S.foreign?.get(id), occ: occ || null }; };
+const refItem = (ref) => { const [id, occ] = ref.split('@'); return { x: S.byId.get(id) || S.foreign?.get(id) || S.extById?.get(id), occ: occ || null }; };
 export function openRef(ref) {
   const { x, occ } = refItem(ref);
   if (!x) return;
-  if (theirs(x)) foreignSheet(x, occ);
+  if (x._ext) extSheet(x, occ);
+  else if (theirs(x)) foreignSheet(x, occ);
   else openSheet({ item: x, occ });
 }
 // Moves one occurrence (or a one-off item) to a new start, keeping its length.

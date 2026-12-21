@@ -147,6 +147,23 @@ export async function handleApi(req, env, url, uid) {
       await db.putSetting(env, uid, id, await body());
       return json({ ok: true });
     }
+    if (m === 'DELETE' && id) {
+      if (PRIVATE.has(id)) throw db.httpError(400, 'That setting is managed by the server');
+      await env.DB.prepare('DELETE FROM settings WHERE user_id=? AND key=?').bind(uid, id).run();
+      return json({ ok: true });
+    }
+  }
+
+  // A linked calendar's iCal file, fetched here so the browser can read it (calendar hosts don't allow cross-origin reads).
+  if (res === 'ics' && m === 'GET') {
+    const cals = (await db.getSettings(env, uid)).calendars || [];
+    const cal = cals[Number(url.searchParams.get('i'))];
+    if (!cal) return json({ error: 'No such calendar' }, 404);
+    const link = String(cal.url || '').trim().replace(/^webcal:/i, 'https:');
+    if (!/^https:\/\//i.test(link)) return json({ error: 'The link should start with https:// or webcal://' }, 400);
+    const r = await fetch(link, { headers: { 'user-agent': 'Life calendar' }, cf: { cacheTtl: 600, cacheEverything: true } });
+    if (!r.ok) return json({ error: `the calendar answered ${r.status}` }, 502);
+    return new Response(r.body, { headers: { 'content-type': 'text/calendar; charset=utf-8' } });
   }
 
   if (res === 'tokens') {

@@ -366,6 +366,10 @@ dialog#sheet::backdrop { background: rgb(10 10 20 / .35); backdrop-filter: blur(
 .linked svg { flex: none; }
 .addfriend { display: flex; gap: 6px; margin-bottom: 6px; }
 .addfriend input { flex: 1; }
+.calform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.calform input[name=name] { flex: 1 1 140px; }
+.calform input[name=url] { flex: 3 1 220px; }
+.calform input[type=color] { width: 34px; height: 30px; padding: 0; border: 0; background: none; }
 .login { max-width: 360px; margin: 0 auto; padding: 20vh 24px 24px; text-align: center; }
 .login h1 { font: italic 400 96px/0.9 var(--serif); margin-bottom: 10px; }
 .login h1::after { content: '.'; color: var(--accent); font-style: normal; }
