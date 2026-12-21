@@ -10,4 +10,4 @@ node tests/e2e/seed.mjs
 node tests/e2e/flow.mjs && node tests/e2e/phone.mjs && node tests/e2e/touch.mjs
 ```
 
-Screenshots go to `tests/e2e/out/` (ignored by git). First time: `npx playwright install chromium`.
+Screenshots go to `tests/e2e/shots/<test>/` (ignored by git, replaced on every run). First time: `npx playwright install chromium`.

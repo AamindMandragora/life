@@ -2,9 +2,8 @@ node_modules
 .wrangler
 .dev.vars
 .staging.vars
-tests/e2e/out/
+tests/e2e/shots/
 .staging-secrets.json
 .secrets
 .mcp-token
 apps-script/
-__pycache__/

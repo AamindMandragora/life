@@ -56,6 +56,8 @@ function eventChip(o, d) {
 }
 
 // ---------- month ----------
+// ISO-8601 week number of the week holding this date (pass its Thursday for weeks that start Sunday or Monday).
+const isoWeek = (d) => { const x = new Date(d + 'T12:00Z'); x.setUTCDate(x.getUTCDate() + 3 - ((x.getUTCDay() + 6) % 7)); const y = new Date(Date.UTC(x.getUTCFullYear(), 0, 4)); return 1 + Math.round(((x - y) / 864e5 - 3 + ((y.getUTCDay() + 6) % 7)) / 7); };
 export function monthHtml(date, filter) {
   const { from, to, rows } = calRange('month', date);
   const occs = occurrences(visible(filter), from, to);
@@ -64,6 +66,7 @@ export function monthHtml(date, filter) {
   const cells = [];
   for (let i = 0; i < rows * 7; i++) {
     const d = addDay(from, i);
+    if (i % 7 === 0) cells.push(`<a class="mwk" href="#/cal/week/${d}" title="Week ${isoWeek(addDay(d, 3))}">${isoWeek(addDay(d, 3))}</a>`);
     const here = onDay(occs, d);
     const ev = here.filter((o) => o.x.kind === 'event').sort((a, b) => (b.allDay - a.allDay) || a.start.localeCompare(b.start));
     const tk = here.filter((o) => o.x.kind === 'task').sort((a, b) => a.done - b.done || a.start.localeCompare(b.start));
@@ -72,7 +75,7 @@ export function monthHtml(date, filter) {
       <a class="mnum" href="#/cal/day/${d}">${Number(d.slice(8))}</a>
       <div class="mlist">${all.join('')}</div></div>`);
   }
-  return `<div class="month" style="--rows:${rows}"><div class="mhead">${heads.map((h) => `<div>${h}</div>`).join('')}</div><div class="mgrid">${cells.join('')}</div></div>`;
+  return `<div class="month" style="--rows:${rows}"><div class="mhead"><div class="mwk-h">Wk</div>${heads.map((h) => `<div>${h}</div>`).join('')}</div><div class="mgrid">${cells.join('')}</div></div>`;
 }
 
 // ---------- week / day ----------

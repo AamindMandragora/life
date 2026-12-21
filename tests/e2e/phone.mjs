@@ -1,8 +1,8 @@
 // iPhone-sized screenshots of every main screen; fails if any page scrolls sideways.
 import { chromium, devices } from 'playwright';
-import { mkdirSync } from 'fs';
-const SP = process.env.OUT || 'tests/e2e/out'; const TOK = process.env.LIFE_TOKEN; const BASE = process.env.BASE || 'http://localhost:8787';
-mkdirSync(SP, { recursive: true });
+import { mkdirSync, rmSync } from 'fs';
+const SP = (process.env.OUT || 'tests/e2e/shots') + '/phone'; const TOK = process.env.LIFE_TOKEN; const BASE = process.env.BASE || 'http://localhost:8787';
+rmSync(SP, { recursive: true, force: true }); mkdirSync(SP, { recursive: true }); // fresh screenshots every run
 const b = await chromium.launch();
 const ctx = await b.newContext({ ...devices['iPhone 13'], timezoneId: 'America/Chicago' });
 const p = await ctx.newPage();

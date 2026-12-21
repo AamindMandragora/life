@@ -1,8 +1,8 @@
 // Desktop click-through: sheet, required fields, calendar drag create/move, month drag, done, views, board, item page.
 import { chromium } from 'playwright';
-import { mkdirSync } from 'fs';
-const SP = process.env.OUT || 'tests/e2e/out'; const TOK = process.env.LIFE_TOKEN; const BASE = process.env.BASE || 'http://localhost:8787';
-mkdirSync(SP, { recursive: true });
+import { mkdirSync, rmSync } from 'fs';
+const SP = (process.env.OUT || 'tests/e2e/shots') + '/flow'; const TOK = process.env.LIFE_TOKEN; const BASE = process.env.BASE || 'http://localhost:8787';
+rmSync(SP, { recursive: true, force: true }); mkdirSync(SP, { recursive: true }); // fresh screenshots every run
 
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, timezoneId: 'America/Chicago' });

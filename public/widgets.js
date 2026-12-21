@@ -11,11 +11,11 @@ import { S, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDon
 import { matches, occurrences } from '/core.js';
 import { openSheet } from '/sheet.js';
 
-const PRELUDE = `<style>
-:root{color-scheme:light dark;--ink:#1d1d1f;--ink-2:#6e6e73;--line:#e5e5ea;--bg:transparent;--accent:#7047eb;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;color:var(--ink)}
-@media (prefers-color-scheme:dark){:root{--ink:#f2f2f7;--ink-2:#98989d;--line:#2c2c2e}}
-body{margin:0;padding:12px;background:var(--bg)} button{font:inherit;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer}
-.muted{color:var(--ink-2)} .big{font-size:28px;font-weight:600} h1,h2,h3{margin:0 0 8px;font-size:15px}
+const PRELUDE = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&display=swap"><style>
+:root{color-scheme:light dark;--ink:#0b0b0f;--ink-2:#6b6b76;--ink-3:#a3a3ad;--line:#e6e6ea;--rule:#0b0b0f;--bg:transparent;--accent:#5b2bff;--hi:#e6ddff;--serif:"Instrument Serif",Georgia,serif;font:14px/1.45 "Inter",-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
+@media (prefers-color-scheme:dark){:root{--ink:#f1f1f4;--ink-2:#9a9aa6;--ink-3:#5d5d68;--line:#24242a;--rule:#f1f1f4;--accent:#8a6bff;--hi:#2e2160}}
+body{margin:0;padding:12px 0;background:var(--bg)} button{font:inherit;border:1px solid var(--line);background:transparent;color:inherit;border-radius:2px;padding:4px 10px;cursor:pointer} button:hover{border-color:var(--ink)}
+.muted{color:var(--ink-2)} .big{font:400 48px/1 var(--serif);letter-spacing:-.02em} h1,h2,h3{margin:0 0 10px;font:650 11.5px/1.4 "Inter",sans-serif;text-transform:uppercase;letter-spacing:.08em}
 </style><script>
 (() => {
   let n = 0; const wait = new Map(); const subs = [];
