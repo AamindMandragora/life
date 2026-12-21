@@ -79,12 +79,12 @@ export async function addSpecial(form) {
   await saveSetting('special_days', [...(S.settings.special_days || []), { title, date, kind: String(f.get('kind')), repeat: String(f.get('repeat')) }]);
   specialsChanged();
   toast(`Added ${title}.`);
-  window.dispatchEvent(new Event('life:nav'));
+  window.dispatchEvent(new Event('life:changed'));
 }
 export async function spAction(a, b) {
   if (a !== 'sp-del') return;
   const c = [...(S.settings.special_days || [])]; c.splice(Number(b.dataset.i), 1);
   await saveSetting('special_days', c);
   specialsChanged();
-  window.dispatchEvent(new Event('life:nav'));
+  window.dispatchEvent(new Event('life:changed'));
 }

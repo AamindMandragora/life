@@ -1,6 +1,7 @@
 // Life REST API under /api. See API.md.
 import * as db from './store.js';
 import { upsert, syncCanvas } from './school.js';
+import { transit } from './transit.js';
 import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS } from '../public/core.js';
 import { makeToken } from './auth.js';
 import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf, sharesOf } from './social.js';
@@ -154,6 +155,9 @@ export async function handleApi(req, env, url, uid) {
       return json({ ok: true });
     }
   }
+
+  // Buses (MTD): near | departures | go | plan | search. Needs the MTD_API_KEY secret.
+  if (res === 'transit' && m === 'GET') return json(await transit(env, id, sp, await db.getSettings(env, uid)));
 
   // School sync: GET status; POST /sync/canvas pulls Canvas now; POST /sync/<source> {items} from the school script.
   if (res === 'sync') {

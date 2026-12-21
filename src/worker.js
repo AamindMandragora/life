@@ -10,6 +10,7 @@ import { apiUser, pathUser, pushUser, handleAuth } from './auth.js';
 import { handleJoin } from './social.js';
 import { settle, nudges } from './game.js';
 import { syncAllCanvas, userscriptHead } from './school.js';
+import { warmTransit } from './transit.js';
 
 // Cron (every 5 min): push reminders that came due since the last run, for every user with a device.
 async function runReminders(env, uid) {
@@ -38,6 +39,11 @@ const why = (st) => (st === 201 || st === 200 ? 'delivered' : GONE.has(st) ? 'th
 async function cron(env, at) {
   // School: Canvas once an hour.
   if (new Date(at || Date.now()).getUTCMinutes() < 5) await syncAllCanvas(env).catch((e) => console.log('canvas', e));
+  // Buses: keep the timetables of stops near everyone's places in the cache, a little at a time.
+  if (env.MTD_API_KEY) {
+    const { results: ps } = await env.DB.prepare("SELECT DISTINCT user_id FROM item_tags WHERE tag='places'").all();
+    for (const { user_id } of ps) await warmTransit(env, user_id).catch((e) => console.log('transit', e.message));
+  }
   const { results } = await env.DB.prepare("SELECT DISTINCT user_id FROM settings WHERE key='push_subs'").all();
   for (const r of results) await runReminders(env, r.user_id).catch((e) => console.log('reminders', r.user_id, e));
   // Habits: charge missed periods, and at 8pm local nudge about anything still at risk (once a day).

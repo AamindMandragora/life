@@ -7,6 +7,7 @@ import { enable, test, status } from '/notify.js';
 import { calsPanel } from '/extcal.js';
 import { specialPanel, spToday } from '/special.js';
 import { schoolPanel } from '/school.js';
+import { leaveFor } from '/places.js';
 
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 async function pushState() {
@@ -25,7 +26,7 @@ async function pushState() {
   el.textContent = lines.join(' ');
 }
 
-const evRow = (o) => `<div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="bar" style="--c:${itemColor(o.x)}"></span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}</span>${hangs(o)}</div>`;
+const evRow = (o) => `<div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="bar" style="--c:${itemColor(o.x)}"></span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}${leaveFor(o)}</span>${hangs(o)}</div>`;
 function hangs(o) {
   const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([, t]) => t);
   return ts.length ? `<span class="hangs">${ts.map(([t, x]) => `<span class="hang ${x.done_at ? 'done' : ''}" title="${t}">${t === 'before' ? '↤' : t === 'after' ? '↦' : '•'} ${esc(x.title)}</span>`).join('')}</span>` : '';

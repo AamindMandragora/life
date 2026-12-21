@@ -73,3 +73,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS shares_once ON shares (owner_id, to_id, kind, 
 CREATE INDEX IF NOT EXISTS shares_to ON shares (to_id);
 
 -- The v2 tables (entries, entry_tags, tags, links) are left alone and unused.
+
+-- Compacted MTD (Champaign-Urbana buses) data: the stop list, stop timetables, service days. A cache, safe to clear.
+CREATE TABLE IF NOT EXISTS transit_cache (key TEXT PRIMARY KEY, val TEXT NOT NULL, expires INTEGER NOT NULL);

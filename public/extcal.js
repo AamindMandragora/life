@@ -110,7 +110,7 @@ export function extSheet(x, occ) {
     await saveSetting('hidden_events', [...(S.settings.hidden_events || []), pat]);
     d.close();
     await loadCals();
-    window.dispatchEvent(new Event('life:nav'));
+    window.dispatchEvent(new Event('life:changed'));
     toast(h.dataset.hide === 'once' ? 'Hidden on that day.' : 'Hidden. Bring it back in Settings → Linked calendars.');
   };
   if (!d.open) d.showModal();
@@ -141,7 +141,7 @@ export async function calAction(a, b) {
   else if (a === 'cal-unhide') { const h = [...(S.settings.hidden_events || [])]; h.splice(Number(b.dataset.i), 1); await saveSetting('hidden_events', h); }
   else return;
   await loadCals();
-  window.dispatchEvent(new Event('life:nav'));
+  window.dispatchEvent(new Event('life:changed'));
 }
 export async function addCal(form) {
   const f = new FormData(form);
@@ -153,5 +153,5 @@ export async function addCal(form) {
   const errs = await loadCals();
   const mine = errs.find((e) => e.startsWith(name + ':'));
   toast(mine ? `Linked, but couldn't read it yet: ${mine.slice(name.length + 2)}` : `Linked ${name}.`);
-  window.dispatchEvent(new Event('life:nav'));
+  window.dispatchEvent(new Event('life:changed'));
 }

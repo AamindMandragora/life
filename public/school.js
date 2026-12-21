@@ -43,7 +43,7 @@ export async function schoolAction(a) {
 export async function saveCanvas(form) {
   const url = String(new FormData(form).get('url') || '').trim();
   if (url && !/^(https|webcal):\/\//i.test(url)) return toast('That link should start with https://');
-  if (!url) { await api('settings/canvas_ics', { method: 'DELETE' }); delete S.settings.canvas_ics; toast('Canvas disconnected.'); return window.dispatchEvent(new Event('life:nav')); }
+  if (!url) { await api('settings/canvas_ics', { method: 'DELETE' }); delete S.settings.canvas_ics; toast('Canvas disconnected.'); return window.dispatchEvent(new Event('life:changed')); }
   await saveSetting('canvas_ics', url);
   await schoolAction('school-canvas').catch((e) => toast("Saved, but couldn't sync yet: " + e.message));
 }
