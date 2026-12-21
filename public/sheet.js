@@ -1,5 +1,5 @@
 // The one editor for every item: required fields first, everything else on request.
-import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, addRel, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, allTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag } from '/ui.js';
+import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, allTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag } from '/ui.js';
 import { parseRule, ruleString, describeRule, minutesBetween, occurrences, DOW } from '/core.js';
 
 const dlg = () => $('#sheet');

@@ -1,5 +1,5 @@
 // Today, tag pages, item pages, settings, sign-in.
-import { S, $, $$, esc, toast, api, patchItem, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagLabel, tagCfg, allTags, fieldDefs, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE } from '/ui.js';
+import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
 import { friendsPanel, PERSON_COLORS } from '/together.js';

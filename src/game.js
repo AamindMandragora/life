@@ -10,7 +10,7 @@
 // Missing a target costs the habit's stake per missing completion and breaks its streak.
 // Friends can dispute a completion within 3 days; disputed points don't count until they withdraw it.
 import * as db from './store.js';
-import { hasTag, utcToLocal, addDay, weekStartOf, isTimed } from '../public/core.js';
+import { utcToLocal, addDay, weekStartOf, isTimed } from '../public/core.js';
 import { sendPush } from './push.js';
 
 const PLAN_MIN = 60, EARLY_PLAN_H = 24, DISPUTE_DAYS = 3, MAX_POINTS = 10;

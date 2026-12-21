@@ -2,7 +2,7 @@
 // Every tool takes the same argument names (id, occurrence, from, to, tag, query) and returns items in one shape.
 import * as db from './store.js';
 import { dayView, rangeRows, itemDetail, localNow } from './api.js';
-import { friendsOf, requestsOf, requestFriend, acceptFriend, dropRequest, unfriend, resolveFriend, shareable, scoreboard, handleOf, ensureHandle, userName } from './social.js';
+import { friendsOf, requestsOf, requestFriend, acceptFriend, dropRequest, unfriend, resolveFriend, shareable, handleOf, ensureHandle, userName } from './social.js';
 import { REL, addDay, splitRef } from '../public/core.js';
 import { forFriend, progress, saveHabit, deleteHabit, saveReward, deleteReward, claimReward, dispute } from './game.js';
 

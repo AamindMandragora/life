@@ -1,6 +1,6 @@
 // Life REST API under /api. See API.md.
 import * as db from './store.js';
-import { occurrences, utcToLocal, addDay, ymdOf, isTimed, anchor, matches, relIndex, REL, KINDS } from '../public/core.js';
+import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS } from '../public/core.js';
 import { makeToken } from './auth.js';
 import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf } from './social.js';
 import { handleGame } from './game.js';

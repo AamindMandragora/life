@@ -1,5 +1,5 @@
 // Database-style views over items: table, list or board, with filters, grouping, sorting and saved views.
-import { S, $, $$, esc, toast, api, patchItem, toggleDone, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, normTag, tagTop, icon } from '/ui.js';
+import { S, $, esc, toast, api, patchItem, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, tagTop, icon } from '/ui.js';
 import { matches, sortValue, anchor, occurrences, weekStartOf } from '/core.js';
 import { openSheet } from '/sheet.js';
 

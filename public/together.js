@@ -1,7 +1,7 @@
 import { habitLine, entryRow } from '/goals.js';
 // Sharing in the app: the Together dashboard, joining through an invite, and friends' items on your calendar.
-import { S, $, esc, api, toast, setToken, today, localYmd, fmtTime, fmtDay, fmtWhen, itemColor, isTimed, addDay, PALETTE } from '/ui.js';
-import { occurrences, weekStartOf, dayDiff } from '/core.js';
+import { S, $, esc, api, toast, setToken, today, localYmd, fmtTime, fmtDay, fmtWhen, isTimed } from '/ui.js';
+import { occurrences, weekStartOf } from '/core.js';
 
 // Every completion an item has produced: one-off done_at, plus each done occurrence of a repeating one.
 export function completions(items) {
@@ -14,14 +14,6 @@ export function completions(items) {
   return out.map((c) => ({ ...c, day: localYmd(new Date(c.at)) })).sort((a, b) => b.at.localeCompare(a.at));
 }
 // Days in a row (ending today, or yesterday if nothing yet today) with at least one thing done.
-export function streak(done) {
-  const days = new Set(done.map((c) => c.day));
-  let d = today();
-  if (!days.has(d)) d = addDay(d, -1);
-  let n = 0;
-  while (days.has(d)) { n++; d = addDay(d, -1); }
-  return n;
-}
 // The color someone picked for themselves (Settings), or a default by position (0 = you).
 export const PERSON_COLORS = ['#7047eb', '#e5534b', '#2da44e', '#bf8700', '#4f7cff', '#d4558a', '#1b9aaa', '#e16f24'];
 export const personColor = (i, p) => p?.color || (p?.me || (!p && i === 0) ? S.settings?.color : null) || PERSON_COLORS[i % 5];
@@ -33,8 +25,7 @@ function stats(p) {
   const onTime = week.filter((c) => c.x.kind === 'task' && c.x.due && !c.key && c.day <= c.x.due.slice(0, 10)).length;
   const weekTasks = week.filter((c) => c.x.kind === 'task' && !c.key).length;
   const overdue = p.items.filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due && x.due.slice(0, 10) < t).length;
-  const days = Array.from({ length: 14 }, (_, i) => addDay(t, i - 13));
-  return { done, week: week.length, today: done.filter((c) => c.day === t).length, streak: streak(done), overdue, onTime: weekTasks ? Math.round((onTime / weekTasks) * 100) : null, perDay: days.map((d) => ({ d, n: done.filter((c) => c.day === d).length })) };
+  return { done, week: week.length, today: done.filter((c) => c.day === t).length, overdue, onTime: weekTasks ? Math.round((onTime / weekTasks) * 100) : null };
 }
 const ago = (iso) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);

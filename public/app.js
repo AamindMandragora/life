@@ -1,12 +1,12 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, $$, esc, toast, loadAll, toggleDone, saveTag, hasToken, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon, api } from '/ui.js';
+import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon } from '/ui.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
 import { homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
 import { widgetsPage, widgetEditor, notifyWidgets } from '/widgets.js';
 import { resync } from '/notify.js';
-import { goalsPage, goalsAction, goalsSubmit, habitLine, celebrate, refreshProgress, navBadge } from '/goals.js';
+import { goalsPage, goalsAction, goalsSubmit, habitLine, celebrate, refreshProgress } from '/goals.js';
 import { togetherPage, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
 
 const view = $('#view');
@@ -43,16 +43,16 @@ function nav() {
   $('#side').innerHTML = `
     <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">${icon('plus', 14)} New</button></div>
     <nav class="side-nav">
-      <a class="${on(r.name === 'home')}" href="#/">${icon('today')}Today</a>
-      <a class="${on(r.name === 'cal')}" href="#/cal">${icon('cal')}Calendar</a>
-      <a class="${on(r.name === 'db')}" href="#/db">${icon('items')}All items</a>
-      <a class="${on(r.name === 'goals')}" href="#/goals">${icon('trophy')}Goals<span class="navpts" id="nav-pts" title="Points this week" ${S.progress ? '' : 'hidden'}>${S.progress?.week ?? ''}</span></a>
-      <a class="${on(r.name === 'together')}" href="#/together">${icon('people')}Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
+      <a class="${on(r.name === 'home')}" href="#/">Today</a>
+      <a class="${on(r.name === 'cal')}" href="#/cal">Calendar</a>
+      <a class="${on(r.name === 'db')}" href="#/db">All items</a>
+      <a class="${on(r.name === 'goals')}" href="#/goals">Goals<span class="navpts" id="nav-pts" title="Points this week" ${S.progress ? '' : 'hidden'}>${S.progress?.week ?? ''}</span></a>
+      <a class="${on(r.name === 'together')}" href="#/together">Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
     <nav class="side-nav">${tags.map((t) => `<a class="${on(r.name === 'tag' && r.tag.split('/')[0] === t)}" href="#/t/${encodeURIComponent(t)}"><span class="swatch" style="--c:${tagColor(t)}"></span>${esc(tagLabel(t))}</a>`).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
     ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>` : ''}
-    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">${icon('widgets')}Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">${icon('settings')}Settings</a></nav>`;
+    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
   const title = { goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
@@ -125,9 +125,10 @@ document.addEventListener('click', async (e) => {
       const [id, occ] = b.dataset.ref.split('@');
       const x = S.byId.get(id);
       const isDone = occ ? !!x?.occ?.[occ]?.done_at : !!x?.done_at;
+      const at = b.getBoundingClientRect(); // the row is redrawn before the points pop, so remember where the box was
       await toggleDone(b.dataset.ref, !isDone);
       const undo = { label: 'Undo', run: async () => { await toggleDone(b.dataset.ref, false); refresh(); refreshProgress(); } };
-      if (!isDone) { toast(`Done: ${x.title}`, undo); celebrate(b.dataset.ref, b).then((c) => c && toast(c.msg, undo)); } else refreshProgress();
+      if (!isDone) { toast(`Done: ${x.title}`, undo); celebrate(b.dataset.ref, { getBoundingClientRect: () => at }).then((c) => c && toast(c.msg, undo)); } else refreshProgress();
       refresh();
     } else if (a === 'open') openRef(b.dataset.ref);
     else if (a === 'edit') openSheet({ item: S.byId.get(b.dataset.ref) });

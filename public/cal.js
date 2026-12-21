@@ -1,5 +1,5 @@
 // Month, week and day calendars. Events by their span, tasks on their due day.
-import { S, $, $$, esc, toast, patchItem, toggleDone, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, kindLabel, relsIn, isTimed, addMin, addDay, pad } from '/ui.js';
+import { S, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, relsIn, isTimed, addMin, addDay, pad } from '/ui.js';
 import { occurrences, weekStartOf, minutesBetween, dayDiff, matches } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { overlayItems, foreignSheet, personColor } from '/together.js';

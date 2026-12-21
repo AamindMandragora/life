@@ -2,7 +2,7 @@
 import * as db from './store.js';
 import { progress, forFriend } from './game.js';
 import { makeToken, OWNER } from './auth.js';
-import { hasTag, utcToLocal, addDay, weekStartOf } from '../public/core.js';
+import { hasTag } from '../public/core.js';
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
 const code = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -234,25 +234,4 @@ export async function resolveFriend(env, uid, who) {
   }
   if (!id || !(await friendIds(env, uid)).includes(id)) throw db.httpError(404, `${who} is not one of your friends`);
   return id;
-}
-// Done counts for you and each friend: today, this week, streak, last N days.
-export async function scoreboard(env, uid, days = 14) {
-  const tz = (await db.getSettings(env, uid)).tz || 'America/Chicago';
-  const today = utcToLocal(Date.now(), tz).slice(0, 10), ws = weekStartOf(today, Number((await db.getSettings(env, uid)).week_start ?? 0));
-  const ids = [uid, ...(await friendIds(env, uid))];
-  return Promise.all(ids.map(async (p) => {
-    const all = await db.loadAll(env, p);
-    const items = p === uid ? all.items : shareable(all).items;
-    const done = [];
-    for (const x of items) {
-      if (x.kind === 'info') continue;
-      if (x.done_at && !x.rrule) done.push({ title: x.title, day: utcToLocal(Date.parse(x.done_at), tz).slice(0, 10), at: x.done_at });
-      for (const [k, o] of Object.entries(x.occ || {})) if (o.done_at) done.push({ title: x.title, day: utcToLocal(Date.parse(o.done_at), tz).slice(0, 10), at: o.done_at, occurrence: k });
-    }
-    const set = new Set(done.map((d) => d.day));
-    let d = set.has(today) ? today : addDay(today, -1), streak = 0;
-    while (set.has(d)) { streak++; d = addDay(d, -1); }
-    const per_day = Array.from({ length: days }, (_, i) => { const day = addDay(today, i - days + 1); return { day, done: done.filter((x) => x.day === day).length }; });
-    return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), color: all.settings?.color || null, done_today: done.filter((x) => x.day === today).length, done_this_week: done.filter((x) => x.day >= ws).length, streak_days: streak, per_day, recent: done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10) };
-  }));
 }
