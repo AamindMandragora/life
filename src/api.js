@@ -1,5 +1,6 @@
 // Life REST API under /api. See API.md.
 import * as db from './store.js';
+import { upsert, syncCanvas } from './school.js';
 import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS } from '../public/core.js';
 import { makeToken } from './auth.js';
 import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf, sharesOf } from './social.js';
@@ -151,6 +152,16 @@ export async function handleApi(req, env, url, uid) {
       if (PRIVATE.has(id)) throw db.httpError(400, 'That setting is managed by the server');
       await env.DB.prepare('DELETE FROM settings WHERE user_id=? AND key=?').bind(uid, id).run();
       return json({ ok: true });
+    }
+  }
+
+  // School sync: GET status; POST /sync/canvas pulls Canvas now; POST /sync/<source> {items} from the school script.
+  if (res === 'sync') {
+    if (m === 'GET') return json(Object.fromEntries(Object.entries(await db.getSettings(env, uid)).filter(([k]) => k.startsWith('sync:')).map(([k, v]) => [k.slice(5), v])));
+    if (m === 'POST' && id) {
+      const b = await req.json().catch(() => ({}));
+      if (id === 'canvas' && !Array.isArray(b.items)) return json(await syncCanvas(env, uid));
+      return json(await upsert(env, uid, id, b.items));
     }
   }
 

@@ -9,6 +9,7 @@ import * as db from './store.js';
 import { apiUser, pathUser, pushUser, handleAuth } from './auth.js';
 import { handleJoin } from './social.js';
 import { settle, nudges } from './game.js';
+import { syncAllCanvas, userscriptHead } from './school.js';
 
 // Cron (every 5 min): push reminders that came due since the last run, for every user with a device.
 async function runReminders(env, uid) {
@@ -34,7 +35,9 @@ async function runReminders(env, uid) {
 // 404/410: the subscription is gone. 401/403: it was made with another VAPID key and will never work again.
 const GONE = new Set([401, 403, 404, 410]);
 const why = (st) => (st === 201 || st === 200 ? 'delivered' : GONE.has(st) ? 'this device needs to turn notifications on again' : typeof st === 'number' ? 'push service answered ' + st : st);
-async function cron(env) {
+async function cron(env, at) {
+  // School: Canvas once an hour.
+  if (new Date(at || Date.now()).getUTCMinutes() < 5) await syncAllCanvas(env).catch((e) => console.log('canvas', e));
   const { results } = await env.DB.prepare("SELECT DISTINCT user_id FROM settings WHERE key='push_subs'").all();
   for (const r of results) await runReminders(env, r.user_id).catch((e) => console.log('reminders', r.user_id, e));
   // Habits: charge missed periods, and at 8pm local nudge about anything still at risk (once a day).
@@ -106,12 +109,19 @@ async function api(req, env, url) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cron(env));
+    ctx.waitUntil(cron(env, event.scheduledTime));
   },
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname;
     try {
+      if (p.startsWith('/school/') && p.endsWith('/life.user.js')) {
+        // The school userscript for Tampermonkey/Userscripts, with this server and your key in it.
+        const tok = p.split('/')[2];
+        if (!(await pathUser(env, tok, null, 'api'))) return new Response('not found', { status: 404 });
+        const body = await (await env.ASSETS.fetch(new Request(url.origin + '/school-sync.js'))).text();
+        return new Response(userscriptHead(url.origin, tok) + body, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
+      }
       if (p.startsWith('/cal/')) {
         const uid = await pathUser(env, p.slice(5).replace(/\.ics$/, ''), env.FEED_TOKEN, 'feed');
         if (!uid) return new Response('not found', { status: 404 });

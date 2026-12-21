@@ -6,6 +6,7 @@ import { friendsPanel, PERSON_COLORS } from '/together.js';
 import { enable, test, status } from '/notify.js';
 import { calsPanel } from '/extcal.js';
 import { specialPanel, spToday } from '/special.js';
+import { schoolPanel } from '/school.js';
 
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 async function pushState() {
@@ -278,6 +279,7 @@ export async function settingsPage(root) {
     </section>
     ${calsPanel()}
     ${specialPanel()}
+    ${schoolPanel()}
     <section class="panel"><h2>Notifications</h2><p class="muted small">Events remind 10 minutes ahead (set a <code>remind</code> field in minutes, or <code>none</code>). Tasks remind at their due time, or 9am when they have no time.</p>
       <p class="small" id="push-state">Checking this device…</p>
       <button class="btn sm" data-act="push">Turn on for this device</button> <button class="btn sm ghost" data-act="pushtest">Send a test</button></section>

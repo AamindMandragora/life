@@ -3,7 +3,7 @@
   "name": "life",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/cal/*", "/mcp", "/mcp/*", "/auth/*"] },
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/cal/*", "/mcp", "/mcp/*", "/auth/*", "/school/*"] },
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": { "VAPID_SUBJECT": "https://life.advayth.workers.dev" },
   "d1_databases": [
