@@ -702,3 +702,25 @@ button.pwhy.add:hover { opacity: 1; text-decoration: underline; text-underline-o
 .ios-opt h3 { margin-top: 0; color: var(--ink); }
 .ios-opt .link { font-size: inherit; }
 @media (max-width: 760px) { .ios-opts { grid-template-columns: 1fr; gap: 8px; } }
+
+/* special days: birthdays, anniversaries, holidays */
+:root { --sp-birthday: #d9468f; --sp-anniversary: #d23f3a; --sp-holiday: #c2860c; }
+[data-sp="birthday"] { --sp: var(--sp-birthday); }
+[data-sp="anniversary"] { --sp: var(--sp-anniversary); }
+[data-sp="holiday"] { --sp: var(--sp-holiday); }
+.mcell[data-sp], .ghead[data-sp] { background: color-mix(in srgb, var(--sp) 8%, transparent); box-shadow: inset 0 2px 0 var(--sp); }
+.mcell.today[data-sp] .mnum, .ghead.today[data-sp] b { background: var(--sp); }
+.mtop { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mtop .mnum { flex: none; }
+.sp-l { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font: 600 10.5px/1.2 var(--sans); color: var(--sp); white-space: nowrap; overflow: hidden; }
+.sp-l span { overflow: hidden; text-overflow: ellipsis; }
+.mtop .sp-l { margin-bottom: 4px; }
+.ghead .sp-l { margin-top: 2px; }
+.sp-today { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0 26px; font-size: 13.5px; }
+.sp-today span { border-left: 3px solid var(--sp); padding-left: 8px; }
+.sp-today i { font-style: normal; color: var(--ink-2); }
+.sp-ic { color: var(--sp); width: 16px; flex: none; text-align: center; }
+.spform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.spform input[name=title] { flex: 2 1 180px; }
+.spform input[type=date] { flex: 1 1 130px; }
+@media (max-width: 760px) { .mtop .sp-l span { display: none; } .ghead .sp-l span { display: none; } }

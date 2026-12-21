@@ -1,6 +1,7 @@
 // Life app shell: navigation, routing and the actions every screen shares.
 import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
 import { loadCals, linkedCals, pushedCals, calAction, addCal } from '/extcal.js';
+import { addSpecial, spAction, specialsChanged } from '/special.js';
 import { sharedPage, shareDialog } from '/share.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
@@ -173,6 +174,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'sidehide') toggleSide();
     else if (a.startsWith('ios-')) await iosAction(a);
     else if (a.startsWith('cal-')) await calAction(a, b);
+    else if (a.startsWith('sp-')) await spAction(a, b);
     else if (a === 'tcaret') { e.preventDefault(); e.stopPropagation(); const s = treeOpen(), t = b.dataset.t; s.has(t) ? s.delete(t) : s.add(t); localStorage.setItem('life-tree', JSON.stringify([...s])); nav(); }
     else if (a === 'share') shareDialog(b.dataset.kind, b.dataset.ref, b.dataset.label || 'this');
     else if (a === 'invite') await makeInvite();
@@ -189,6 +191,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('submit', async (e) => {
   if (e.target.dataset.form === 'habit' || e.target.dataset.form === 'reward') { e.preventDefault(); await goalsSubmit(e.target).catch((err) => toast(err.message)); return; }
+  if (e.target.dataset.form === 'sp-add') { e.preventDefault(); await addSpecial(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'cal-add') { e.preventDefault(); await addCal(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form !== 'freq') return;
   e.preventDefault();
@@ -226,7 +229,7 @@ const refresh = () => { render({ keepScroll: true }); notifyWidgets(); };
 window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });
 window.addEventListener('life:changed', refresh);
 window.addEventListener('life:nav', () => nav());
-window.addEventListener('life:reload', async () => { await loadAll(); applyAccent(S.settings.color || PERSON_COLORS[0]); refresh(); await loadCals().catch(() => {}); refresh(); });
+window.addEventListener('life:reload', async () => { await loadAll(); specialsChanged(); applyAccent(S.settings.color || PERSON_COLORS[0]); refresh(); await loadCals().catch(() => {}); refresh(); });
 // Stay fresh when you come back to the tab (another device may have changed things).
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.loaded && !$('#sheet').open) { await loadAll().catch(() => {}); refresh(); } });
 setInterval(() => { if (route.name === 'cal' || route.name === 'home') { if (!$('#sheet').open && !document.querySelector('.dragging')) refresh(); } }, 5 * 60000);

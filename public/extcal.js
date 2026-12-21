@@ -86,7 +86,8 @@ export async function loadCals() {
     let end = e.end;
     if (allDay) { end = end && !isTimed(end) ? prevDay(end) : e.start; if (end < e.start) end = e.start; } // iCal all-day ends are exclusive; Life's are inclusive
     else if (!end || !isTimed(end) || end < e.start) end = null;
-    return { id: 'ext_' + n, kind: 'event', title: e.title || '(busy)', start: allDay ? e.start.slice(0, 10) : e.start, end, tags: [], fields: { color: calColor(e.cal), ...(e.location ? { location: e.location } : {}) }, _ext: e.cal };
+    const hol = !!linkedCals().find((c) => c.name === e.cal)?.holidays;
+    return { id: 'ext_' + n, _holiday: hol && allDay, kind: 'event', title: e.title || '(busy)', start: allDay ? e.start.slice(0, 10) : e.start, end, tags: [], fields: { color: calColor(e.cal), ...(e.location ? { location: e.location } : {}) }, _ext: e.cal };
   });
   S.extById = new Map(S.ext.map((x) => [x.id, x]));
   S.extErrors = errs;
@@ -121,7 +122,7 @@ export function calsPanel() {
   const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return isNaN(m) ? '' : m < 60 ? `${Math.max(1, m)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   return `<section class="panel" id="cals"><h2>Linked calendars</h2>
     <p class="muted small">Google, Outlook and iCloud calendars show up read-only on your calendar and Today. Paste a calendar's secret iCal link (it ends in .ics). In Google Calendar: the calendar's Settings → Integrate calendar → Secret address in iCal format.</p>
-    ${cals.map((c, i) => `<div class="trow"><span class="pdot" style="--pc:${esc(c.color || DEFAULT_COLOR)}"></span><span class="grow"><b>${esc(c.name)}</b> <span class="muted small">${esc(String(c.url).replace(/^(webcal|https?):\/\//, '').slice(0, 38))}…</span></span><button class="btn sm ghost danger" data-act="cal-del" data-i="${i}">Remove</button></div>`).join('')}
+    ${cals.map((c, i) => `<div class="trow"><span class="pdot" style="--pc:${esc(c.color || DEFAULT_COLOR)}"></span><span class="grow"><b>${esc(c.name)}</b> <span class="muted small">${esc(String(c.url).replace(/^(webcal|https?):\/\//, '').slice(0, 38))}…</span></span><label class="inline small" title="Tint its all-day events like holidays"><input type="checkbox" data-act="cal-hol" data-i="${i}" ${c.holidays ? 'checked' : ''}> Holidays</label><button class="btn sm ghost danger" data-act="cal-del" data-i="${i}">Remove</button></div>`).join('')}
     ${pushed.map((p) => `<div class="trow"><span class="pdot" style="--pc:${esc(calColor(p.name))}"></span><span class="grow"><b>${esc(p.name)}</b> <span class="muted small">sent by a script · ${p.count} events${p.updated ? ' · ' + ago(p.updated) : ''}</span></span><button class="btn sm ghost danger" data-act="cal-pdel" data-key="${esc(p.key)}">Remove</button></div>`).join('')}
     ${S.extErrors.length ? `<p class="warn small">Couldn't read ${esc(S.extErrors.join('; '))}</p>` : ''}
     <form class="calform" data-form="cal-add">
@@ -136,6 +137,7 @@ export function calsPanel() {
 export async function calAction(a, b) {
   if (a === 'cal-del') { const c = [...linkedCals()]; c.splice(Number(b.dataset.i), 1); await saveSetting('calendars', c); }
   else if (a === 'cal-pdel') { await api('settings/' + encodeURIComponent(b.dataset.key), { method: 'DELETE' }); delete S.settings[b.dataset.key]; }
+  else if (a === 'cal-hol') { const c = linkedCals().map((x, i) => (i === Number(b.dataset.i) ? { ...x, holidays: b.checked } : x)); await saveSetting('calendars', c); }
   else if (a === 'cal-unhide') { const h = [...(S.settings.hidden_events || [])]; h.splice(Number(b.dataset.i), 1); await saveSetting('hidden_events', h); }
   else return;
   await loadCals();

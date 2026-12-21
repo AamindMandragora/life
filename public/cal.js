@@ -4,6 +4,7 @@ import { occurrences, weekStartOf, minutesBetween, dayDiff, matches } from '/cor
 import { openSheet } from '/sheet.js';
 import { overlayItems, foreignSheet, personColor } from '/together.js';
 import { extSheet } from '/extcal.js';
+import { spAttr, spLabel } from '/special.js';
 
 // Friends' items carry _who; they show in their person's color and are read-only.
 // Linked-calendar events carry _ext (the calendar's name) and their calendar's color.
@@ -38,7 +39,7 @@ export function calTitle(mode, date) {
   return `${a.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${b.toLocaleDateString(undefined, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${b.getFullYear()}`;
 }
 
-const visible = (filter) => [...S.items.filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info'), ...(filter ? [] : S.ext || [])];
+const visible = (filter) => [...S.items.filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info'), ...(filter ? [] : (S.ext || []).filter((x) => !x._holiday))];
 // Occurrences that touch day d.
 const onDay = (occs, d) => occs.filter((o) => o.start.slice(0, 10) <= d && (o.end ? (isTimed(o.end) ? addMin(o.end, -1) : o.end).slice(0, 10) >= d || o.start.slice(0, 10) === d : o.start.slice(0, 10) === d));
 
@@ -73,8 +74,8 @@ export function monthHtml(date, filter) {
     const ev = here.filter((o) => o.x.kind === 'event').sort((a, b) => (b.allDay - a.allDay) || a.start.localeCompare(b.start));
     const tk = here.filter((o) => o.x.kind === 'task').sort((a, b) => a.done - b.done || a.start.localeCompare(b.start));
     const all = [...ev.map((o) => eventChip(o, d)), ...tk.map(taskChip)];
-    cells.push(`<div class="mcell ${d.slice(0, 7) !== month ? 'out' : ''} ${d === t ? 'today' : ''}" data-day="${d}">
-      <a class="mnum" href="#/cal/day/${d}">${Number(d.slice(8))}</a>
+    cells.push(`<div class="mcell ${d.slice(0, 7) !== month ? 'out' : ''} ${d === t ? 'today' : ''}" data-day="${d}"${spAttr(d)}>
+      <div class="mtop"><a class="mnum" href="#/cal/day/${d}">${Number(d.slice(8))}</a>${spLabel(d)}</div>
       <div class="mlist">${all.join('')}</div></div>`);
   }
   return `<div class="month" style="--rows:${rows}"><div class="mhead"><div class="mwk-h">Wk</div>${heads.map((h) => `<div>${h}</div>`).join('')}</div><div class="mgrid">${cells.join('')}</div></div>`;
@@ -111,7 +112,7 @@ export function gridHtml(days, filter) {
   const from = days[0], to = days.at(-1);
   const occs = occurrences(visible(filter), from, to);
   const t = today(), now = nowLocal();
-  const head = days.map((d) => `<a class="ghead ${d === t ? 'today' : ''}" href="#/cal/day/${d}"><span>${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' })}</span><b>${Number(d.slice(8))}</b></a>`).join('');
+  const head = days.map((d) => `<a class="ghead ${d === t ? 'today' : ''}" href="#/cal/day/${d}"${spAttr(d)}><span>${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' })}</span><b>${Number(d.slice(8))}</b>${spLabel(d)}</a>`).join('');
   const allday = days.map((d) => {
     const here = onDay(occs, d).filter((o) => o.allDay);
     const ev = here.filter((o) => o.x.kind === 'event'), tk = here.filter((o) => o.x.kind === 'task');
