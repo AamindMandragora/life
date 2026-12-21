@@ -1,5 +1,5 @@
 // Today, tag pages, item pages, settings, sign-in.
-import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE } from '/ui.js';
+import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, ACCENTS, applyAccent } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
 import { friendsPanel, PERSON_COLORS } from '/together.js';
@@ -34,28 +34,33 @@ const taskRow = (x, opts = {}) => {
 };
 
 // ---------- Today ----------
-// The Today headline: a little cheeky, and about your actual day. Picks one line per day part so it doesn't flicker.
+// The Today headline: deadpan, and about your actual day. One line per quarter of the day, so it doesn't flicker.
 function headline({ overdue, left, done, evs, t }) {
   const h = new Date().getHours();
   const dow = new Date(t + 'T12:00').getDay();
   const n = (S.name || '').split(' ')[0];
-  const name = n && n !== 'Me' ? n : 'friend';
+  const name = n && n !== 'Me' ? n : 'you';
   const pools = [];
-  if (h < 5) pools.push(['It’s late. The tasks will still be here at 9.', `Go to bed, ${name}.`, 'Nothing good gets done after 2am. Except this, apparently.']);
-  if (overdue >= 5) pools.push([`${overdue} things are judging you.`, `${overdue} overdue. Bold strategy.`, 'The backlog has formed a union.']);
-  else if (overdue > 0) pools.push([overdue === 1 ? 'One thing is giving you a look.' : `${overdue} things are giving you a look.`, `Overdue: ${overdue}. Denial: optional.`, 'The past called. It wants its tasks done.']);
-  if (left === 0 && done > 0) pools.push(['Look at you, finishing things.', 'Today: handled. Suspiciously so.', `All done. Go touch grass, ${name}.`]);
-  if (left === 0 && done === 0 && !evs) pools.push(['Suspiciously free.', 'A blank page. Terrifying.', 'Nothing due. Make something up.']);
-  if (evs >= 4) pools.push(['A busy one. Hydrate.', `${evs} things on the calendar. Pace yourself.`]);
-  if (dow === 1) pools.push(['Monday. Again.', 'New week, same you. Upgrade pending.']);
-  if (dow === 5) pools.push(['It’s Friday. Lower your standards accordingly.', 'Friday: finish one thing and call it a week.']);
-  if (dow === 0 || dow === 6) pools.push(['Weekend mode, mostly.', 'Rest is productive too. Within reason.']);
-  if (h < 12) pools.push(['Coffee first. Then greatness.', 'The day is young. Make it work.', `Morning, ${name}. Let’s not waste it.`]);
-  else if (h < 17) pools.push(['The afternoon slump is a myth. Mostly.', 'Halfway there. Probably.', `Still time to win today, ${name}.`]);
-  else pools.push(['Evening. One more thing?', 'The day’s not over until the checkbox says so.', `Wind down, ${name}. Or don’t.`]);
+  if (h < 5) pools.push([`Go to bed, ${name}.`, 'Sleep is also on the list. It’s overdue.', 'Bold of you to be awake.', 'Nothing you do now counts. Go to bed.']);
+  if (overdue >= 5) pools.push([`${overdue} things are overdue. They’ve started a group chat.`, 'Your backlog has a backlog.', `${overdue} overdue. They know where you live.`]);
+  else if (overdue > 0) pools.push([overdue === 1 ? 'One overdue task is staring at you. Stare back.' : `${overdue} things are overdue. Not great, not terrible.`, 'Something’s overdue. You know what you did.']);
+  if (left === 0 && done > 0) pools.push(['Everything’s done. Suspicious.', `All done. Go outside, ${name}.`, 'Nothing left. Who even are you?']);
+  if (left === 0 && done === 0 && !evs && !overdue) pools.push(['Nothing due. Don’t get used to it.', 'An empty day. Fill it or don’t.']);
+  if (evs >= 4) pools.push([`${evs} things on the calendar. Eat something.`]);
+  if (dow === 1) pools.push(['It’s Monday. Nobody’s happy about it.']);
+  if (dow === 5) pools.push(['It’s Friday. Do one thing and call it a week.']);
+  if (dow === 0 || dow === 6) pools.push(['It’s the weekend. The tasks don’t know that.']);
+  if (h >= 5 && h < 12) pools.push([`Morning, ${name}. The tasks woke up before you.`, 'Up and at ’em. Or just up.']);
+  else if (h >= 12 && h < 17) pools.push(['Do the one you’re avoiding.', 'Post-lunch slump detected. Push through.']);
+  else if (h >= 17) pools.push([`Evening, ${name}. One more, then dinner.`, 'The day isn’t over until you say it is.']);
   const lines = pools.slice(0, 2).flat(); // the two most relevant moods
   const seed = [...(t + Math.floor(h / 6))].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   return lines[seed % lines.length];
+}
+// The nearest "why" for an item: its own page's, or the closest parent page that has one.
+export function whyOf(x) {
+  for (const t of x?.tags || []) { const p = t.split('/'); for (let i = p.length; i > 0; i--) { const w = tagCfg(p.slice(0, i).join('/')).why; if (w) return w; } }
+  return '';
 }
 export function homePage(root) {
   const t = today();
@@ -71,8 +76,11 @@ export function homePage(root) {
   const d = new Date(t + 'T12:00');
   const doneToday = dueToday.filter((o) => o.done).length;
   const line = headline({ overdue: overdue.length, left: dueToday.length - doneToday, done: doneToday, evs: evs.length, t });
+  const pressing = [...overdue, ...dueToday.filter((o) => !o.done).map((o) => o.x), ...soon].find((x) => whyOf(x));
+  const why = pressing ? `<p class="why-line"><b>${esc(pressing.title)}</b>${esc(whyOf(pressing))}</p>` : '';
   root.innerHTML = `<div class="page today">
     <header class="mast"><div class="mast-day">${d.getDate()}</div><div class="mast-r"><div class="mast-when">${esc(d.toLocaleDateString(undefined, { weekday: 'long' }))}<span>${esc(d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</span></div><h1>${esc(line)}</h1></div></header>
+    ${why}
     ${next ? `<p class="lede">${next.start <= now ? 'Now' : 'Next'}: <b>${esc(next.x.title)}</b> <span class="muted">${next.start <= now ? 'until ' + fmtTime(next.end.slice(11)) : 'at ' + fmtTime(next.start.slice(11))}</span></p>` : ''}
     <div class="today-grid">
       <section class="panel tl"><h2>Schedule</h2>${evs.map(evRow).join('') || '<p class="muted">Nothing scheduled.</p>'}
@@ -91,12 +99,15 @@ export function homePage(root) {
 
 // ---------- tag page: the top tag, with a section per subtag ----------
 export function tagPage(root, path) {
-  const top = tagTop(path);
+  // Any tag is a page: "school" shows everything under it, "school/CS 374" just that course. Direct children are sections.
+  const top = path;
+  const depth = top.split('/').length;
   const cfg = tagCfg(top);
   const t = today();
   const mine = S.items.filter((x) => hasTag(x, top));
-  const subs = [...new Set(mine.flatMap((x) => x.tags.filter((tg) => tagTop(tg) === top && tg !== top).map((tg) => tg.split('/').slice(0, 2).join('/'))))].sort();
-  const sectionOf = (x) => { const tg = x.tags.find((g) => g.startsWith(top + '/')); return tg ? tg.split('/').slice(0, 2).join('/') : top; };
+  const childOf = (tg) => tg.split('/').slice(0, depth + 1).join('/');
+  const subs = [...new Set(mine.flatMap((x) => x.tags.filter((tg) => tg.startsWith(top + '/')).map(childOf)))].sort();
+  const sectionOf = (x) => { const tg = x.tags.find((g) => g.startsWith(top + '/')); return tg ? childOf(tg) : top; };
   const section = (p, label) => {
     const xs = mine.filter((x) => sectionOf(x) === p);
     const occ = occurrences(xs.filter((x) => x.kind === 'event'), t, addDay(t, 13)).slice(0, 8);
@@ -104,8 +115,10 @@ export function tagPage(root, path) {
     const infos = xs.filter((x) => x.kind === 'info').sort((a, b) => a.title.localeCompare(b.title));
     const done = xs.filter((x) => x.kind === 'task' && x.done_at && !x.rrule).length;
     if (!xs.length && p !== top) return '';
-    return `<section class="tsec" id="sec-${esc(p)}"><div class="tsec-h"><h2>${esc(label)}</h2><span class="muted small">${tasks.length} open${done ? ` · ${done} done` : ''}</span><span class="grow"></span>
+    const name = p === top ? esc(label) : `<a href="#/t/${p.split('/').map(encodeURIComponent).join('/')}">${esc(label)}</a>`;
+    return `<section class="tsec" id="sec-${esc(p)}"><div class="tsec-h"><h2>${name}</h2><span class="muted small">${tasks.length} open${done ? ` · ${done} done` : ''}</span><span class="grow"></span>
       <button class="btn sm ghost" data-act="new" data-kind="task" data-tag="${esc(p)}">+ Task</button><button class="btn sm ghost" data-act="new" data-kind="event" data-tag="${esc(p)}">+ Event</button><button class="btn sm ghost" data-act="new" data-kind="info" data-tag="${esc(p)}">+ Info</button></div>
+      ${p !== top && tagCfg(p).why ? `<p class="pwhy small">${esc(tagCfg(p).why)}</p>` : ''}
       <div class="tsec-b">
         ${infos.length ? `<div class="infos">${infos.map((x) => `<a class="icard" href="#/i/${x.id}" style="--c:${itemColor(x)}"><b>${esc(x.title)}</b><span class="muted small clip2">${esc((x.body || '').replace(/[#*_\[\]]/g, '').slice(0, 140))}</span>${relsIn(x.id).length ? `<span class="small muted">${relsIn(x.id).length} linked</span>` : ''}</a>`).join('')}</div>` : ''}
         ${tasks.length ? `<div class="list">${tasks.map((x) => taskRow(x, { warn: !x.rrule && x.due.slice(0, 10) < t, when: x.rrule ? repeatText(x) : fmtWhen(x.due) })).join('')}</div>` : ''}
@@ -113,19 +126,29 @@ export function tagPage(root, path) {
         ${!xs.length ? '<p class="muted">Nothing here yet.</p>' : ''}
       </div></section>`;
   };
+  const crumbs = top.split('/').slice(0, -1).map((_, i, a) => { const p = top.split('/').slice(0, i + 1).join('/'); return `<a href="#/t/${p.split('/').map(encodeURIComponent).join('/')}">${esc(tagLabel(p))}</a>`; });
   const ws = widgetsFor('tag:' + top);
   root.innerHTML = `<div class="page">
-    <div class="ph" style="--c:${tagColor(top)}"><span class="swatch" style="--c:${tagColor(top)}"></span><h1>${esc(cfg.label || top)}</h1><span class="grow"></span>
-      <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
-    ${subs.length ? `<nav class="subnav">${subs.map((s) => `<a href="#sec-${esc(s)}" data-act="jump" data-sec="sec-${esc(s)}">${esc(s.split('/')[1])}</a>`).join('')}</nav>` : ''}
+    <div class="ph" style="--c:${tagColor(top)}"><span class="swatch" style="--c:${tagColor(top)}"></span><div class="ph-t">${crumbs.length ? `<nav class="crumbs">${crumbs.join('<span>/</span>')}</nav>` : ''}<h1>${esc(cfg.label || tagLabel(top))}</h1>
+      ${cfg.why ? `<p class="pwhy">${esc(cfg.why)}</p>` : `<button class="pwhy add" data-act="tagcfg" data-tag="${esc(top)}">Why does this matter to you?</button>`}</div><span class="grow"></span>
+      <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="share" data-kind="tag" data-ref="${esc(top)}" data-label="${esc(cfg.label || tagLabel(top))}">Share</button><button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
+    ${subs.length ? `<nav class="subnav">${subs.map((s) => `<a href="#sec-${esc(s)}" data-act="jump" data-sec="sec-${esc(s)}">${esc(tagLabel(s))}</a>`).join('')}</nav>` : ''}
     ${ws.length ? `<div class="widgets">${ws.map(widgetFrame).join('')}</div>` : ''}
     ${section(top, subs.length ? 'General' : 'Everything')}
-    ${subs.map((s) => section(s, s.split('/')[1])).join('')}
+    ${subs.map((s) => section(s, tagLabel(s))).join('')}
   </div>`;
   mountWidgets(root);
 }
 
 // Page settings: label, color, and typed fields that items under this tag get.
+// Settings → Look: preview the highlight as you drag, save when you let go.
+document.addEventListener('input', (e) => { if (e.target.id === 'accent-pick') applyAccent(e.target.value); });
+document.addEventListener('change', async (e) => {
+  const c = e.target.id === 'accent-pick' ? e.target.value : e.target.name === 'accent' ? e.target.value : null;
+  if (!c) return;
+  applyAccent(c); S.settings.accent = c;
+  await saveSetting('accent', c).catch((err) => toast(err.message));
+});
 export function tagSettings(top) {
   const d = $('#sheet');
   const cfg = { ...tagCfg(top) };
@@ -133,6 +156,7 @@ export function tagSettings(top) {
   const types = ['text', 'number', 'date', 'select', 'check', 'url'];
   d.innerHTML = `<form class="sheet" id="tag-form"><div class="sh-top"><b>Page: ${esc(top)}</b><span class="grow"></span><button type="button" class="x big" data-close>×</button></div>
     <div class="frow"><label>Name</label><div class="fin"><input id="tg-label" value="${esc(cfg.label || '')}" placeholder="${esc(top)}"></div></div>
+    <div class="frow"><label>Why</label><div class="fin"><textarea id="tg-why" rows="2" placeholder="Why are you doing this? e.g. So I graduate without an all-nighter.">${esc(cfg.why || '')}</textarea></div></div>
     <div class="frow"><label>Color</label><div class="fin wrap">${PALETTE.map((c) => `<label class="sw"><input type="radio" name="tg-color" value="${c}" ${tagColor(top) === c ? 'checked' : ''}><span style="--c:${c}"></span></label>`).join('')}</div></div>
     <div class="frow"><label>Sharing</label><div class="fin"><label class="inline"><input type="checkbox" id="tg-private" ${cfg.private ? 'checked' : ''}> Private: friends can't see this page or its items</label></div></div>
     <div class="frow"><label>Order</label><div class="fin"><input type="number" id="tg-order" class="num" value="${esc(cfg.order ?? '')}" placeholder="50"></div></div>
@@ -145,7 +169,7 @@ export function tagSettings(top) {
   $('#tag-form').onsubmit = async (e) => {
     e.preventDefault();
     const fs = $$('.fdef', d).map((r) => ({ key: r.querySelector('[name=k]').value.trim(), label: r.querySelector('[name=l]').value.trim() || undefined, type: r.querySelector('[name=t]').value, options: r.querySelector('[name=o]').value.split(',').map((s) => s.trim()).filter(Boolean) })).filter((f) => f.key).map((f) => (f.options.length ? f : { ...f, options: undefined }));
-    const next = { ...cfg, label: $('#tg-label').value.trim() || undefined, color: d.querySelector('[name=tg-color]:checked')?.value, order: $('#tg-order').value === '' ? undefined : Number($('#tg-order').value), fields: fs, private: $('#tg-private').checked || undefined };
+    const next = { ...cfg, label: $('#tg-label').value.trim() || undefined, why: $('#tg-why').value.trim() || undefined, color: ((c) => (!cfg.color && top.includes('/') && c === tagColor(top) ? undefined : c))(d.querySelector('[name=tg-color]:checked')?.value), order: $('#tg-order').value === '' ? undefined : Number($('#tg-order').value), fields: fs, private: $('#tg-private').checked || undefined };
     try {
       await saveTag(top, next);
       const rn = $('#tg-rename').value.trim();
@@ -203,7 +227,15 @@ export async function settingsPage(root) {
       <div class="frow"><label>Your color</label><div class="fin swatches">${PERSON_COLORS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="my-color" value="${c}" ${(S.settings.color || PERSON_COLORS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
       <p class="muted small">Friends see you in this color on Together and on their calendar.</p>
       <div class="row-btns"><button class="btn sm primary" data-act="rename">Save</button></div></section>
+    <section class="panel"><h2>Look</h2>
+      <div class="frow"><label>Highlight</label><div class="fin swatches">${ACCENTS.map((c) => `<label class="sw" style="--c:${c}" title="${c}"><input type="radio" name="accent" value="${c}" ${(s.accent || ACCENTS[0]) === c ? 'checked' : ''}><span></span></label>`).join('')}
+        <label class="picker" title="Any color"><input type="color" id="accent-pick" value="${esc(s.accent || ACCENTS[0])}"><span>Custom</span></label></div></div>
+      <p class="muted small">Used for today, the current page, points and anything you've earned.</p></section>
     ${friendsPanel()}
+    <section class="panel"><h2>iPhone widget</h2>
+      <p class="muted small">Life on your home screen, through the free <a href="https://scriptable.app" target="_blank" rel="noopener">Scriptable</a> app.</p>
+      <ol class="steps"><li>Install Scriptable, open it, tap + and paste the script (copy it below).</li><li>Make an API key under <b>API keys</b> below and copy it.</li><li>On your home screen, add a Scriptable widget (small or medium). Long-press it → Edit Widget → Script: the one you made, Parameter: the key.</li></ol>
+      <div class="row-btns"><button class="btn sm primary" data-act="copyios">Copy script</button><a class="btn sm ghost" href="/ios/life-widget.js" target="_blank">View it</a></div></section>
     <section class="panel"><h2>Calendar</h2>
       <div class="frow"><label>Week starts</label><div class="fin"><select data-set="week_start"><option value="0" ${Number(s.week_start ?? 0) === 0 ? 'selected' : ''}>Sunday</option><option value="1" ${Number(s.week_start) === 1 ? 'selected' : ''}>Monday</option></select></div></div>
       <div class="frow"><label>Clock</label><div class="fin"><select data-set="clock"><option value="12">12-hour</option><option value="24" ${s.clock === '24' ? 'selected' : ''}>24-hour</option></select></div></div>

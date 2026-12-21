@@ -22,7 +22,15 @@ const ICONS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   cols: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>',
 };
+// Your highlight color (Settings → Look). The softer tints are mixed from it in style.css.
+export const ACCENTS = ['#5b2bff', '#0a84ff', '#00a37a', '#e5484d', '#f76b15', '#d6409f', '#0b0b0f'];
+export function applyAccent(c) {
+  const ok = typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+  document.documentElement.style.setProperty('--accent-user', ok ? c : '');
+  if (!ok) document.documentElement.style.removeProperty('--accent-user');
+}
 export const icon = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 export async function api(path, opts = {}) {
@@ -91,7 +99,7 @@ export async function removeRel(id) {
   reindex();
 }
 export async function saveSetting(key, value) {
-  await api('settings/' + encodeURIComponent(key), { method: 'PUT', body: value });
+  await api('settings/' + encodeURIComponent(key), { method: 'PUT', body: JSON.stringify(value) }); // always JSON, even for a plain string
   S.settings[key] = value;
 }
 export async function saveTag(path, cfg) {

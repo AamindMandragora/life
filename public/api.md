@@ -62,7 +62,7 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | PUT / DELETE | `/views/:id` | |
 | GET / POST | `/widgets` | `{name, code, config: {place: "home" | "tag:<path>", height}}` |
 | PUT / DELETE | `/widgets/:id` | |
-| GET | `/settings` · PUT `/settings/:key` | `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done` |
+| GET | `/settings` · PUT `/settings/:key` | body is JSON. `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done`, `accent` (#rrggbb highlight color) |
 | GET / POST | `/tokens` | `{scope: api|feed|mcp, label}`, returns the token once |
 | DELETE | `/tokens/:id` | |
 | GET | `/export` · POST `/import` | backup and restore |
@@ -78,6 +78,10 @@ Friends see each other's items read-only. Items under a tag whose config has `pr
 | POST | `/requests` | `{handle}`: ask someone to be friends (if they already asked you, you're friends now) |
 | POST | `/requests/:id/accept` | accept a request |
 | DELETE | `/requests/:id` | decline one sent to you, or cancel one you sent |
+| GET | `/shares` | pages and views you shared (`out`) and ones shared with you (`in`) |
+| POST | `/shares` | `{kind: "tag" \| "view", ref, to}`: share a page (tag path) or saved view (id) read-only with a friend (id or @handle) |
+| GET | `/shares/:id` | what's in a share: `{share, items, rels, tags, config}` |
+| DELETE | `/shares/:id` | stop sharing (owner) or remove it from your sidebar (recipient) |
 | POST | `/invites` | a one-time invite link for someone not on Life yet (7 days): `{code, url}` |
 | GET / POST | `/join/:code` | no auth: see who invited you / `{name}` makes an account and returns its `token` |
 | POST | `/invites/:code/accept` | signed in: become friends |

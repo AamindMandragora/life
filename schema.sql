@@ -67,4 +67,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ledger_missed_once ON ledger (user_id, habit_i
 -- One-time codes: kind 'friend' (an invite link: makes an account or adds a friend) or 'link' (attach a Google/GitHub login to an account).
 CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'friend', created_at TEXT NOT NULL, expires INTEGER NOT NULL, used_by TEXT);
 
+-- A page (kind 'tag', ref = tag path) or saved view (kind 'view', ref = view id) shared read-only with one friend.
+CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, to_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('tag','view')), ref TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS shares_once ON shares (owner_id, to_id, kind, ref);
+CREATE INDEX IF NOT EXISTS shares_to ON shares (to_id);
+
 -- The v2 tables (entries, entry_tags, tags, links) are left alone and unused.

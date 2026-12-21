@@ -2,7 +2,7 @@
 import * as db from './store.js';
 import { progress, forFriend } from './game.js';
 import { makeToken, OWNER } from './auth.js';
-import { hasTag } from '../public/core.js';
+import { hasTag, normTag } from '../public/core.js';
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
 const code = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -115,6 +115,12 @@ export async function handleSocial(req, env, url, uid, res, id, sub) {
       return json({ id, name: await userName(env, id), ...shareable(await db.loadAll(env, id)) });
     }
   }
+  if (res === 'shares') {
+    if (m === 'GET' && !id) return json(await sharesOf(env, uid));
+    if (m === 'GET' && id) return json(await sharedContent(env, uid, id));
+    if (m === 'POST' && !id) return json(await share(env, uid, await req.json().catch(() => ({}))), 201);
+    if (m === 'DELETE' && id) return json(await unshare(env, uid, id));
+  }
   if (res === 'together' && m === 'GET') {
     // You and every friend: their shareable items, for the shared dashboard.
     const ids = [uid, ...(await friendIds(env, uid))];
@@ -220,8 +226,55 @@ export async function unfriend(env, uid, other) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM friends WHERE user_id=? AND friend_id=?').bind(uid, other),
     env.DB.prepare('DELETE FROM friends WHERE user_id=? AND friend_id=?').bind(other, uid),
+    env.DB.prepare('DELETE FROM shares WHERE (owner_id=? AND to_id=?) OR (owner_id=? AND to_id=?)').bind(uid, other, other, uid),
   ]);
   return { ok: true };
+}
+
+// ---------- sharing one page or saved view with a friend ----------
+// A share lets one friend open that page or view read-only. A shared page includes items under a private tag
+// (sharing it is the explicit choice), but never items marked fields.private.
+async function shareName(env, s) {
+  if (s.kind === 'view') return (await env.DB.prepare('SELECT name FROM views WHERE id=? AND user_id=?').bind(s.ref, s.owner_id).first())?.name || 'View';
+  const t = await env.DB.prepare('SELECT config FROM tagdefs WHERE user_id=? AND path=?').bind(s.owner_id, s.ref).first();
+  try { return JSON.parse(t?.config || '{}').label || s.ref.split('/').pop(); } catch { return s.ref.split('/').pop(); }
+}
+const shareOut = async (env, s) => ({ id: s.id, kind: s.kind, ref: s.ref, name: await shareName(env, s), owner: { id: s.owner_id, name: await userName(env, s.owner_id) }, to: { id: s.to_id, name: await userName(env, s.to_id) }, created_at: s.created_at });
+export async function sharesOf(env, uid) {
+  const { results: out } = await env.DB.prepare('SELECT * FROM shares WHERE owner_id=? ORDER BY created_at').bind(uid).all();
+  const { results: inc } = await env.DB.prepare('SELECT * FROM shares WHERE to_id=? ORDER BY created_at').bind(uid).all();
+  return { out: await Promise.all(out.map((s) => shareOut(env, s))), in: await Promise.all(inc.map((s) => shareOut(env, s))) };
+}
+export async function share(env, uid, b) {
+  const kind = b?.kind, ref = String(b?.ref || '').trim(), to = String(b?.to || '');
+  if (!['tag', 'view'].includes(kind)) throw db.httpError(400, 'kind must be tag or view');
+  if (!ref) throw db.httpError(400, 'ref required: the tag path or view id');
+  const friend = await resolveFriend(env, uid, to); // friend id or @handle; 404 if not a friend
+  if (kind === 'view' && !(await env.DB.prepare('SELECT 1 FROM views WHERE id=? AND user_id=?').bind(ref, uid).first())) throw db.httpError(404, 'No such view');
+  const id = crypto.randomUUID();
+  await env.DB.prepare('INSERT OR IGNORE INTO shares (id, owner_id, to_id, kind, ref, created_at) VALUES (?,?,?,?,?,?)').bind(id, uid, friend, kind, kind === 'tag' ? normTag(ref) : ref, new Date().toISOString()).run();
+  const row = await env.DB.prepare('SELECT * FROM shares WHERE owner_id=? AND to_id=? AND kind=? AND ref=?').bind(uid, friend, kind, kind === 'tag' ? normTag(ref) : ref).first();
+  return shareOut(env, row);
+}
+export async function unshare(env, uid, id) {
+  await env.DB.prepare('DELETE FROM shares WHERE id=? AND (owner_id=? OR to_id=?)').bind(id, uid, uid).run();
+  return { ok: true };
+}
+export async function sharedContent(env, uid, id) {
+  const s = await env.DB.prepare('SELECT * FROM shares WHERE id=? AND (to_id=? OR owner_id=?)').bind(id, uid, uid).first();
+  if (!s) throw db.httpError(404, 'Not shared with you');
+  if (s.to_id === uid && !(await friendIds(env, uid)).includes(s.owner_id)) throw db.httpError(403, 'No longer friends');
+  const all = await db.loadAll(env, s.owner_id);
+  let items, config = null;
+  if (s.kind === 'tag') items = all.items.filter((x) => hasTag(x, s.ref) && !x.fields?.private);
+  else {
+    const v = all.views.find((w) => w.id === s.ref);
+    if (!v) throw db.httpError(404, 'That view was deleted');
+    config = v.config; items = shareable(all).items;
+  }
+  const ids = new Set(items.map((x) => x.id));
+  const tags = Object.fromEntries(Object.entries(all.tags || {}).filter(([p]) => s.kind === 'view' || p === s.ref || p.startsWith(s.ref + '/') || p === s.ref.split('/')[0]));
+  return { share: await shareOut(env, s), items, rels: all.rels.filter((r) => ids.has(r.from_id) && ids.has(r.to_id)), tags, config };
 }
 
 // Resolves a friend by id or @handle (must be a friend of uid).

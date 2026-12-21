@@ -1,5 +1,6 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, tagColor, tagLabel, isTimed, icon } from '/ui.js';
+import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
+import { sharedPage, shareDialog } from '/share.js';
 import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
@@ -25,6 +26,7 @@ function parseRoute() {
   if (a === 'tasks') return { name: 'db', q: {} };
   if (a === 'db') return { name: 'db', q };
   if (a === 'v') return { name: 'view', id: b };
+  if (a === 's') return { name: 'shared', id: b };
   if (a === 't') return { name: 'tag', tag: parts.slice(1).join('/') };
   if (a === 'i') return { name: 'item', id: b };
   if (a === 'widgets') return b ? { name: 'widget', id: b } : { name: 'widgets' };
@@ -40,8 +42,18 @@ function nav() {
   const r = route;
   const on = (cond) => (cond ? 'on' : '');
   const tags = topTags();
+  // Pages as a tree: every tag path, nested under its parent. Open branches are remembered; the current page's branch is always open.
+  const every = allTags();
+  const kids = (p) => every.filter((t) => t.startsWith(p + '/') && !t.slice(p.length + 1).includes('/')).sort((x, y) => (tagCfg(x).order ?? 50) - (tagCfg(y).order ?? 50) || x.localeCompare(y));
+  const openSet = treeOpen();
+  const node = (t, d) => {
+    const ch = kids(t), here = r.name === 'tag' && r.tag === t, inside = r.name === 'tag' && r.tag.startsWith(t + '/');
+    const open = ch.length && (openSet.has(t) || inside);
+    return `<a class="tnode ${on(here)}" href="#/t/${t.split('/').map(encodeURIComponent).join('/')}" style="--d:${d}">${ch.length ? `<button class="caret ${open ? 'open' : ''}" data-act="tcaret" data-t="${esc(t)}" aria-label="${open ? 'Collapse' : 'Expand'}" aria-expanded="${!!open}"></button>` : '<span class="caret none"></span>'}<span class="swatch" style="--c:${tagColor(t)}"></span><span class="tl">${esc(tagLabel(t))}</span></a>${open ? ch.map((c) => node(c, d + 1)).join('') : ''}`;
+  };
+  const shared = S.shares?.in || [];
   $('#side').innerHTML = `
-    <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">${icon('plus', 14)} New</button></div>
+    <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">${icon('plus', 14)} New</button><button class="x sidehide" data-act="sidehide" title="Hide sidebar ([)" aria-label="Hide sidebar">${icon('sidebar', 16)}</button></div>
     <nav class="side-nav">
       <a class="${on(r.name === 'home')}" href="#/">Today</a>
       <a class="${on(r.name === 'cal')}" href="#/cal">Calendar</a>
@@ -50,10 +62,11 @@ function nav() {
       <a class="${on(r.name === 'together')}" href="#/together">Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
-    <nav class="side-nav">${tags.map((t) => `<a class="${on(r.name === 'tag' && r.tag.split('/')[0] === t)}" href="#/t/${encodeURIComponent(t)}"><span class="swatch" style="--c:${tagColor(t)}"></span>${esc(tagLabel(t))}</a>`).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
+    <nav class="side-nav tree">${tags.map((t) => node(t, 0)).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
+    ${shared.length ? `<div class="side-h"><span>Shared with you</span></div><nav class="side-nav">${shared.map((s) => `<a class="${on(r.name === 'shared' && r.id === s.id)}" href="#/s/${s.id}"><span class="pdot" style="--pc:${personColor(1 + (S.friends || []).findIndex((f) => f.id === s.owner.id), S.friends?.find((f) => f.id === s.owner.id))}"></span><span class="tl">${esc(s.name)}</span><span class="muted small">${esc(s.owner.name.split(' ')[0])}</span></a>`).join('')}</nav>` : ''}
     ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>` : ''}
     <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
-  const title = { goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag?.split('/')[0] || ''), view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
+  const title = { goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag || ''), shared: (S.shares?.in || []).find((s) => s.id === r.id)?.name || 'Shared', view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
 }
@@ -96,6 +109,7 @@ function render({ keepScroll = false } = {}) {
     else if (r.name === 'db') { const cfg = loadCfg('db', DEFAULT_VIEW); if (r.q.tag !== undefined) cfg.tag = r.q.tag; renderView(root, cfg, { key: 'db' }); }
     else if (r.name === 'view') { const v = S.views.find((x) => x.id === r.id); if (!v) root.innerHTML = '<p class="pad muted">No such view.</p>'; else renderView(root, { ...DEFAULT_VIEW, ...v.config }, { saved: v }); }
     else if (r.name === 'tag') tagPage(root, r.tag);
+    else if (r.name === 'shared') sharedPage(root, r.id);
     else if (r.name === 'item') itemPage(root, r.id);
     else if (r.name === 'widgets') widgetsPage(root);
     else if (r.name === 'widget') widgetEditor(root, r.id);
@@ -155,6 +169,10 @@ document.addEventListener('click', async (e) => {
     }
     else if (a === 'jump') { e.preventDefault(); document.getElementById(b.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (a === 'menu') document.body.classList.toggle('drawer');
+    else if (a === 'sidehide') toggleSide();
+    else if (a === 'copyios') { const s = (await (await fetch('/ios/life-widget.js')).text()).replace('__BASE__', location.origin); await navigator.clipboard.writeText(s).then(() => toast('Script copied. Paste it into Scriptable.'), () => toast('Could not copy. Open "View it" and copy from there.')); }
+    else if (a === 'tcaret') { e.preventDefault(); e.stopPropagation(); const s = treeOpen(), t = b.dataset.t; s.has(t) ? s.delete(t) : s.add(t); localStorage.setItem('life-tree', JSON.stringify([...s])); nav(); }
+    else if (a === 'share') shareDialog(b.dataset.kind, b.dataset.ref, b.dataset.label || 'this');
     else if (a === 'invite') await makeInvite();
     else if (['facc', 'fdrop', 'rmfriend'].includes(a)) await friendAction(a, b);
     else if (['claim', 'rmhabit', 'rmreward', 'dispute', 'undispute'].includes(a)) await goalsAction(a, b);
@@ -178,6 +196,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey || $('#sheet').open) return;
   const r = route;
   if (e.key === 'n') { e.preventDefault(); $('[data-act=new]')?.click(); }
+  else if (e.key === '[') toggleSide();
   else if (e.key === 't') location.hash = r.name === 'cal' ? `#/cal/${r.mode}/${today()}` : '#/';
   else if (r.name === 'cal' && ['m', 'w', 'd'].includes(e.key)) location.hash = `#/cal/${{ m: 'month', w: 'week', d: 'day' }[e.key]}/${r.date}`;
   else if (r.name === 'cal' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'j' || e.key === 'k')) location.hash = `#/cal/${r.mode}/${calStep(r.mode, r.date, e.key === 'ArrowLeft' || e.key === 'k' ? -1 : 1)}`;
@@ -190,12 +209,21 @@ async function todayGoals(root) {
   if (!p || !ph || root.querySelector('.tgoals')) return;
   ph.insertAdjacentHTML('afterend', `<a class="tgoals" href="#/goals"><span class="tg-pts"><b>${p.today_points}</b> pts today · <b>${p.week}</b> this week · level ${p.level}</span>${p.habits.map(habitLine).join('') || '<span class="muted small">Set up a habit (like gym 3× a week) and rewards to earn →</span>'}</a>`);
 }
+function treeOpen() { try { return new Set(JSON.parse(localStorage.getItem('life-tree') || '[]')); } catch { return new Set(); } }
+// The sidebar can be tucked away on a wide screen; a small button brings it back.
+function toggleSide(force) {
+  const hide = force ?? !document.body.classList.contains('sidehidden');
+  document.body.classList.toggle('sidehidden', hide);
+  localStorage.setItem('life-side', hide ? 'hidden' : '');
+}
+if (localStorage.getItem('life-side') === 'hidden') document.body.classList.add('sidehidden');
+document.body.insertAdjacentHTML('beforeend', `<button class="sideshow" data-act="sidehide" title="Show sidebar ([)" aria-label="Show sidebar">${icon('sidebar', 16)}</button>`);
 function overlayOn() { try { return new Set(JSON.parse(localStorage.getItem('life-overlay') || '[]')); } catch { return new Set(); } }
 const refresh = () => { render({ keepScroll: true }); notifyWidgets(); };
 window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });
 window.addEventListener('life:changed', refresh);
 window.addEventListener('life:nav', () => nav());
-window.addEventListener('life:reload', async () => { await loadAll(); refresh(); });
+window.addEventListener('life:reload', async () => { await loadAll(); applyAccent(S.settings.accent); refresh(); });
 // Stay fresh when you come back to the tab (another device may have changed things).
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.loaded && !$('#sheet').open) { await loadAll().catch(() => {}); refresh(); } });
 setInterval(() => { if (route.name === 'cal' || route.name === 'home') { if (!$('#sheet').open && !document.querySelector('.dragging')) refresh(); } }, 5 * 60000);
@@ -205,6 +233,7 @@ bindSheet();
   const join = location.hash.match(/^#\/join\/([0-9a-f]{32})/);
   try {
     await loadAll();
+    applyAccent(S.settings.accent);
     document.body.classList.add('ready');
     render();
     resync();
