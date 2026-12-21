@@ -14,7 +14,7 @@ export function schoolPanel() {
       <input name="url" value="${esc(ics)}" placeholder="Canvas calendar link (Calendar → Calendar Feed)" aria-label="Canvas calendar link" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn sm primary">${ics ? 'Save and sync' : 'Connect'}</button>
     </form>
-    <div class="trow"><span class="grow">${status('canvas')}</span>${ics ? '<button class="btn sm ghost" data-act="school-canvas">Sync now</button>' : ''}</div>
+    <div class="trow"><span class="grow">${status('canvas')}</span>${ics || S.settings['sync:canvas'] ? '<button class="btn sm ghost" data-act="school-canvas">Sync now</button>' : ''}</div>
     <h3 class="sub">Gradescope and PrairieLearn</h3>
     <p class="muted small">Neither has a feed, and both sit behind your school sign-in, so a small script does it from your browser while you're signed in. Open either site's home page and it sends every course's due dates, at most every 20 minutes.</p>
     <ol class="steps small">

@@ -6,6 +6,7 @@
 // another. A submitted assignment gets checked off; Life never un-checks one you finished.
 import * as db from './store.js';
 import { utcToLocal } from '../public/core.js';
+import { OWNER } from './auth.js';
 
 export const SOURCES = { canvas: 'Canvas', gradescope: 'Gradescope', prairielearn: 'PrairieLearn' };
 // "CS 374", "cs374", "CS_374_ALL" -> "CS 374"
@@ -75,7 +76,8 @@ export const icsTime = (v) => (/^\d{8}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4
 
 export async function syncCanvas(env, uid) {
   const s = await db.getSettings(env, uid);
-  const link = String(s.canvas_ics || '').trim().replace(/^webcal:/i, 'https:');
+  // The owner's link can also be the CANVAS_ICS secret (how v2 had it).
+  const link = String(s.canvas_ics || (uid === OWNER && env.CANVAS_ICS) || '').trim().replace(/^webcal:/i, 'https:');
   if (!/^https:\/\//.test(link)) throw db.httpError(400, 'Add your Canvas calendar link first');
   const r = await fetch(link, { headers: { 'user-agent': 'Life school sync' } });
   if (!r.ok) throw db.httpError(502, `Canvas answered ${r.status}`);
@@ -97,7 +99,9 @@ export async function syncCanvas(env, uid) {
 // Hourly from the cron: everyone with a Canvas link.
 export async function syncAllCanvas(env) {
   const { results } = await env.DB.prepare("SELECT user_id FROM settings WHERE key='canvas_ics'").all();
-  for (const { user_id } of results) await syncCanvas(env, user_id).catch((e) => console.log('canvas', user_id, e.message));
+  const users = new Set(results.map((r) => r.user_id));
+  if (env.CANVAS_ICS) users.add(OWNER);
+  for (const user_id of users) await syncCanvas(env, user_id).catch((e) => console.log('canvas', user_id, e.message));
 }
 
 // The userscript: this header (server and key filled in) + public/school-sync.js.

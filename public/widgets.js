@@ -10,11 +10,12 @@
 import { S, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDone, addRel, loadAll, today, saveSetting } from '/ui.js';
 import { matches, occurrences } from '/core.js';
 import { openSheet } from '/sheet.js';
+import { GALLERY } from '/gallery.js';
 
 const PRELUDE = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&display=swap"><style>
 :root{color-scheme:light dark;--ink:#0b0b0f;--ink-2:#6b6b76;--ink-3:#a3a3ad;--line:#e6e6ea;--rule:#0b0b0f;--bg:transparent;--accent:#5b2bff;--hi:#e6ddff;--serif:"Instrument Serif",Georgia,serif;font:14px/1.45 "Inter",-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
 @media (prefers-color-scheme:dark){:root{--ink:#f1f1f4;--ink-2:#9a9aa6;--ink-3:#5d5d68;--line:#24242a;--rule:#f1f1f4;--accent:#8a6bff;--hi:#2e2160}}
-body{margin:0;padding:12px 0;background:var(--bg)} button{font:inherit;border:1px solid var(--line);background:transparent;color:inherit;border-radius:2px;padding:4px 10px;cursor:pointer} button:hover{border-color:var(--ink)}
+body{margin:0;padding:12px 0;background:var(--bg)} a{color:var(--accent)} input,select,textarea{font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:5px 2px;outline:none;min-width:0} input:focus,select:focus,textarea:focus{border-bottom-color:var(--ink)} input::placeholder{color:var(--ink-3)} button{font:inherit;border:1px solid var(--line);background:transparent;color:inherit;border-radius:2px;padding:4px 10px;cursor:pointer} button:hover{border-color:var(--ink)}
 .muted{color:var(--ink-2)} .big{font:400 48px/1 var(--serif);letter-spacing:-.02em} h1,h2,h3{margin:0 0 10px;font:650 11.5px/1.4 "Inter",sans-serif;text-transform:uppercase;letter-spacing:.08em}
 </style><script>
 (() => {
@@ -90,7 +91,7 @@ export function notifyWidgets() { for (const w of frames.keys()) try { w.postMes
 
 export function widgetFrame(w) {
   const h = Number(w.config?.height) || 0;
-  return `<section class="widget" data-wid="${w.id}"><div class="w-h"><b>${esc(w.name)}</b><a class="muted small" href="#/widgets/${w.id}">Edit</a></div><iframe class="wframe" sandbox="allow-scripts" data-wid="${w.id}" ${h ? `data-fixed="1" style="height:${h}px"` : ''} title="${esc(w.name)}"></iframe></section>`;
+  return `<section class="widget" data-wid="${w.id}"><div class="w-h"><b>${esc(w.name)}</b><a class="muted small" href="#/widgets/${w.id}">Edit</a></div><iframe class="wframe" sandbox="allow-scripts allow-forms" data-wid="${w.id}" ${h ? `data-fixed="1" style="height:${h}px"` : ''} title="${esc(w.name)}"></iframe></section>`;
 }
 // Fills every widget iframe under root (call after inserting widgetFrame html).
 export function mountWidgets(root) {
@@ -110,7 +111,16 @@ export function widgetsPage(root) {
   const list = S.widgets.map((w) => `<a class="trow" href="#/widgets/${w.id}"><span class="grow">${esc(w.name)}</span><span class="muted small">${esc(placeLabel(w.config?.place))}</span></a>`).join('');
   root.innerHTML = `<div class="page narrow"><div class="ph"><h1>Widgets</h1><span class="grow"></span><a class="btn primary sm" href="#/widgets/new">+ New widget</a></div>
     <p class="muted">A widget is a small HTML page with a script. It runs sandboxed and reads and writes your items through <code>life.*</code> (see <a href="/api.md" target="_blank">the API</a>). Put it on Today or on a tag page.</p>
-    <div class="list">${list || '<p class="muted">No widgets yet.</p>'}</div></div>`;
+    <div class="list">${list || '<p class="muted">No widgets yet.</p>'}</div>
+    <h2 class="sub" style="margin-top:34px">Starters</h2><p class="muted small">Add one to Today, then change it however you like.</p>
+    <div class="list">${GALLERY.map((g, i) => `<div class="trow"><span class="grow"><b>${esc(g.name)}</b><br><span class="muted small">${esc(g.about)}</span></span>${S.widgets.some((w) => w.name === g.name) ? '<span class="muted small">Added</span>' : `<button class="btn sm" data-act="w-starter" data-i="${i}">Add</button>`}</div>`).join('')}</div></div>`;
+}
+export async function addStarter(i) {
+  const g = GALLERY[Number(i)];
+  const w = await api('widgets', { method: 'POST', body: { name: g.name, code: g.code, config: { place: g.place } } });
+  S.widgets.push(w);
+  toast(`Added ${g.name} to Today.`);
+  location.hash = '#/';
 }
 const placeLabel = (p) => (!p || p === 'home' ? 'Today' : p.startsWith('tag:') ? 'Page: ' + p.slice(4) : p);
 
@@ -125,7 +135,7 @@ export function widgetEditor(root, id) {
         <div class="frow"><label>Show on</label><div class="fin"><select id="w-place">${places.map(([v, l]) => `<option value="${esc(v)}" ${(w.config?.place || 'home') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
         <label class="inline">Height <input type="number" id="w-h" class="num" placeholder="auto" value="${esc(w.config?.height || '')}"></label></div></div>
         <textarea id="w-code" spellcheck="false">${esc(w.code)}</textarea></div>
-      <div class="wprev"><div class="muted small">Preview (live)</div><section class="widget"><iframe class="wframe" sandbox="allow-scripts" data-wid="preview" title="Preview"></iframe></section></div>
+      <div class="wprev"><div class="muted small">Preview (live)</div><section class="widget"><iframe class="wframe" sandbox="allow-scripts allow-forms" data-wid="preview" title="Preview"></iframe></section></div>
     </div></div>`;
   const prev = () => { const f = $('.wprev iframe', root); f.dataset.code = $('#w-code').value; mountWidgets(root.querySelector('.wprev')); };
   prev();

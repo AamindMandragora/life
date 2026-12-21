@@ -9,7 +9,7 @@ import { openSheet, bindSheet } from '/sheet.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
 import { iosAction, homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
-import { widgetsPage, widgetEditor, notifyWidgets } from '/widgets.js';
+import { widgetsPage, widgetEditor, notifyWidgets, addStarter } from '/widgets.js';
 import { resync } from '/notify.js';
 import { goalsPage, goalsAction, goalsSubmit, habitLine, celebrate, refreshProgress } from '/goals.js';
 import { togetherPage, PERSON_COLORS, joinPage, makeInvite, loadFriend, personColor, friendsPanel, friendAction, sendRequest } from '/together.js';
@@ -182,6 +182,7 @@ document.addEventListener('click', async (e) => {
     else if (a.startsWith('sp-')) await spAction(a, b);
     else if (a.startsWith('school-')) await schoolAction(a);
     else if (a.startsWith('pl-')) await placesAction(a, b);
+    else if (a === 'w-starter') await addStarter(b.dataset.i);
     else if (a === 'tcaret') { e.preventDefault(); e.stopPropagation(); const s = treeOpen(), t = b.dataset.t; s.has(t) ? s.delete(t) : s.add(t); localStorage.setItem('life-tree', JSON.stringify([...s])); nav(); }
     else if (a === 'share') shareDialog(b.dataset.kind, b.dataset.ref, b.dataset.label || 'this');
     else if (a === 'invite') await makeInvite();
