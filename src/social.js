@@ -103,7 +103,7 @@ export async function handleSocial(req, env, url, uid, res, id, sub) {
     return json({ ok: true, friend: { id: inv.user_id, name: await userName(env, inv.user_id) } });
   }
   if (res === 'login-link' && m === 'POST') {
-    // A short-lived code that attaches the next Google/GitHub sign-in to this account.
+    // A short-lived code that attaches the next Google sign-in to this account.
     const c = await makeInvite(env, uid, 'link', 1 / 96);
     return json({ code: c }, 201);
   }

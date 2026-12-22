@@ -106,7 +106,7 @@ export async function joinPage(root, code, signedIn) {
   let providers = [];
   try { providers = (await (await fetch('/auth/providers')).json()).providers || []; } catch {}
   root.innerHTML = `<div class="login"><h1>Join ${esc(info.from)} on Life</h1><p class="muted">Tasks, events and everything else. You'll see each other's progress.</p>
-    ${providers.map((p) => `<a class="btn wide" href="/auth/${p}?invite=${code}">Continue with ${p === 'github' ? 'GitHub' : 'Google'}</a>`).join('')}
+    ${providers.map((p) => `<a class="btn wide" href="/auth/${p}?invite=${code}">Continue with Google</a>`).join('')}
     <form id="join-form"><input name="name" placeholder="Your name" required autocomplete="given-name" aria-label="Your name"><button class="btn wide primary">Create my account</button></form>
     <p class="muted small">On this device you'll stay signed in. To use another device, open Settings → "Sign in on another device".</p></div>`;
   $('#join-form').onsubmit = async (e) => {

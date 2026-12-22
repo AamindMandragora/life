@@ -242,7 +242,7 @@ export function itemPage(root, id) {
 }
 
 const GLOGO = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.3 5.7c4.3-4 7-9.9 7-17.1z"/><path fill="#FBBC05" d="M10.4 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.8-5.8l-7.3-5.7c-2 1.4-4.7 2.3-8.5 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>';
-const PNAME = { google: 'Google', github: 'GitHub' };
+const PNAME = { google: 'Google' };
 
 // ---------- settings ----------
 export async function settingsPage(root) {
@@ -340,7 +340,7 @@ export async function loginPage(root) {
   let providers = [];
   try { providers = (await (await fetch('/auth/providers')).json()).providers || []; } catch {}
   root.innerHTML = `<div class="login"><h1>Life</h1><p class="muted">Tasks, events and everything else, in one place.</p>
-    ${providers.map((p) => `<a class="btn wide oauth" href="/auth/${p}">${p === 'google' ? GLOGO : ''}Continue with ${p === 'github' ? 'GitHub' : 'Google'}</a>`).join('')}
+    ${providers.map((p) => `<a class="btn wide oauth" href="/auth/${p}">${p === 'google' ? GLOGO : ''}Continue with ${PNAME[p] || p}</a>`).join('')}
     ${providers.length ? '' : '<form id="login-form"><input name="token" type="password" placeholder="API token" autocomplete="current-password" aria-label="Token"><button class="btn wide primary">Continue</button></form>'}</div>`;
   if ($('#login-form')) $('#login-form').onsubmit = (e) => { e.preventDefault(); setToken(new FormData(e.target).get('token').trim()); location.reload(); };
 }

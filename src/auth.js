@@ -1,8 +1,8 @@
 // Auth for Life.
 // - Env tokens keep their v1 meaning and map to the owner: APP_TOKEN (bearer), MCP_TOKEN (/mcp/<t>), FEED_TOKEN (/cal/<t>.ics), PUSH_TOKEN (/api/pushcal).
 // - Per-user tokens live hashed in the tokens table (scope api | feed | mcp).
-// - Optional OAuth sign-in (GitHub, Google) sets an HMAC-signed session cookie.
-// - New accounts: SIGNUP=open lets anyone in; ALLOW is a comma list of GitHub logins / Google emails that may sign up.
+// - Optional OAuth sign-in (Google) sets an HMAC-signed session cookie.
+// - New accounts: SIGNUP=open lets anyone in; ALLOW is a comma list of Google emails that may sign up.
 
 import { readInvite, useInvite, befriend, adoptProfile } from './social.js';
 
@@ -88,15 +88,6 @@ async function sessionCookie(env, uid) {
 
 // ---------- OAuth ----------
 const PROVIDERS = {
-  github: {
-    auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email',
-    id: (env) => env.GITHUB_CLIENT_ID, secret: (env) => env.GITHUB_CLIENT_SECRET,
-    async profile(at) {
-      const u = await (await fetch('https://api.github.com/user', { headers: { authorization: `Bearer ${at}`, 'user-agent': 'life-app', accept: 'application/vnd.github+json' } })).json();
-      return { subject: String(u.id), login: u.login, name: u.name || u.login, email: u.email || null };
-    },
-    owner: (env, p) => env.OWNER_GITHUB && p.login?.toLowerCase() === env.OWNER_GITHUB.toLowerCase(),
-  },
   google: {
     auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', extra: { prompt: 'select_account' },
     id: (env) => env.GOOGLE_CLIENT_ID, secret: (env) => env.GOOGLE_CLIENT_SECRET,

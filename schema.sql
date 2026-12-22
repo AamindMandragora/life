@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS rewards (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, points REAL NOT NULL, item_id TEXT, occ TEXT, title TEXT, tags TEXT, habit_id TEXT, reward_id TEXT, period TEXT, status TEXT NOT NULL DEFAULT 'ok', detail TEXT, disputed_by TEXT);
 CREATE INDEX IF NOT EXISTS ledger_user_at ON ledger (user_id, at);
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_missed_once ON ledger (user_id, habit_id, period) WHERE kind = 'missed';
--- One-time codes: kind 'friend' (an invite link: makes an account or adds a friend) or 'link' (attach a Google/GitHub login to an account).
+-- One-time codes: kind 'friend' (an invite link: makes an account or adds a friend) or 'link' (attach a Google login to an account).
 CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'friend', created_at TEXT NOT NULL, expires INTEGER NOT NULL, used_by TEXT);
 
 -- A page (kind 'tag', ref = tag path) or saved view (kind 'view', ref = view id) shared read-only with one friend.
