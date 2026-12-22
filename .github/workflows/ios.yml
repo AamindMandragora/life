@@ -3,6 +3,7 @@
 name: iPhone app
 on:
   push:
+    branches: [master] # v3 and master get the same pushes; one build is enough
     paths: ['ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 permissions:
