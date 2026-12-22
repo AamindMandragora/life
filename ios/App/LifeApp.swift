@@ -47,7 +47,7 @@ struct LifeApp: App {
         if let k = q.first(where: { $0.name == "key" })?.value, !k.isEmpty { Shared.key = k }
         WidgetCenter.shared.reloadAllTimelines()
         url = LifeApp.home(signIn: true)
-        withAnimation { note = "Connected. Add the Life widget from your home screen." }
+        withAnimation { note = Shared.group == nil ? "Signed in, but the widgets can't see it: this copy has no app group. Tell Claude." : "Connected. Add the Life widgets from your home screen." }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation { note = nil } }
     }
 }

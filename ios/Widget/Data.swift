@@ -52,7 +52,7 @@ enum Life {
     // Loads fresh data, or the last good copy when Life can't be reached.
     static func load(page: String? = nil, key: String? = nil, server: String? = nil) async -> LifeEntry {
         let k = (key?.isEmpty == false ? key! : Shared.key)
-        guard !k.isEmpty else { return LifeEntry(date: .now, message: "Open the Life app and connect it.", page: page) }
+        guard !k.isEmpty else { return LifeEntry(date: .now, message: Shared.group == nil ? "No app group: the widget can't see the app's sign-in." : "Open the Life app and tap Connect in Settings → iPhone.", page: page) }
         let cacheKey = "cache:" + (page ?? "")
         var path = base(server) + "/api/widget"
         if let p = page, !p.isEmpty, let q = p.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "?tag=" + q }
