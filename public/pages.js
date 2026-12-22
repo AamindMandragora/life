@@ -288,7 +288,7 @@ export async function settingsPage(root) {
       <button class="btn sm" data-act="push">Turn on for this device</button> <button class="btn sm ghost" data-act="pushtest">Send a test</button></section>
     <section class="panel"><h2>API, widgets and calendar feed</h2>
       <p class="muted small">Everything in the app goes through the same API. Docs: <a href="/api.md" target="_blank">/api.md</a> · SDK: <code>/sdk.js</code>.</p>
-      <div class="list">${tokens.map((t) => `<div class="trow"><span class="grow">${esc(t.label || t.scope)} <span class="muted small">${esc(t.scope)} · made ${esc(t.created_at.slice(0, 10))}${t.last_used ? ' · used ' + esc(t.last_used.slice(0, 10)) : ''}</span></span><button class="btn sm ghost danger" data-act="rmtoken" data-id="${t.id}">Revoke</button></div>`).join('')}</div>
+      <div class="list">${tokens.map((t) => `<div class="trow"><span class="grow"><input class="inl" data-token="${t.id}" value="${esc(t.label || '')}" placeholder="${esc(t.scope)}" aria-label="Token name" title="Rename it; saves when you leave the box"> <span class="muted small">${esc(t.scope)} · made ${esc(t.created_at.slice(0, 10))}${t.last_used ? ' · used ' + esc(t.last_used.slice(0, 10)) : ''}</span></span><button class="btn sm ghost danger" data-act="rmtoken" data-id="${t.id}">Revoke</button></div>`).join('')}</div>
       <div class="row-btns"><button class="btn sm" data-act="token" data-scope="api">New API token</button><button class="btn sm" data-act="token" data-scope="feed">New calendar feed</button><button class="btn sm" data-act="token" data-scope="mcp">New MCP link</button></div>
       <pre id="tok-out" class="tokout" hidden></pre></section>
     <section class="panel"><h2>Data</h2><div class="row-btns"><a class="btn sm" href="#" data-act="export">Download a backup</a></div></section>
@@ -299,6 +299,7 @@ export async function settingsPage(root) {
       <pre id="dev-out" class="tokout" hidden></pre></section>
   </div>`;
   root.onchange = async (e) => {
+    if (e.target.dataset.token) { await api('tokens/' + e.target.dataset.token, { method: 'PATCH', body: { label: e.target.value } }).then(() => toast('Saved'), (err) => toast(err.message)); return; }
     const k = e.target.dataset.set;
     if (!k) return;
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;

@@ -10,6 +10,7 @@ S.extErrors = [];
 
 export const linkedCals = () => S.settings.calendars || [];
 export const pushedCals = () => Object.entries(S.settings).filter(([k, v]) => k.startsWith('pushcal:') && Array.isArray(v?.events)).map(([k, v]) => ({ key: k, name: k.slice(8), updated: v.updated, count: v.events.length }));
+export const calLabel = (name) => S.settings.cal_names?.[name] || name;
 const calColor = (name) => linkedCals().find((c) => c.name === name)?.color || S.settings.cal_colors?.[name] || DEFAULT_COLOR;
 
 // A hidden pattern hides every event whose title contains it; "Title @2026-11-23" or "Title @2026-11-23..2026-11-29" only on those days.
@@ -87,7 +88,7 @@ export async function loadCals() {
     if (allDay) { end = end && !isTimed(end) ? prevDay(end) : e.start; if (end < e.start) end = e.start; } // iCal all-day ends are exclusive; Life's are inclusive
     else if (!end || !isTimed(end) || end < e.start) end = null;
     const hol = !!linkedCals().find((c) => c.name === e.cal)?.holidays;
-    return { id: 'ext_' + n, _holiday: hol && allDay, kind: 'event', title: e.title || '(busy)', start: allDay ? e.start.slice(0, 10) : e.start, end, tags: [], fields: { color: calColor(e.cal), ...(e.location ? { location: e.location } : {}) }, _ext: e.cal };
+    return { id: 'ext_' + n, _holiday: hol && allDay, kind: 'event', title: e.title || '(busy)', start: allDay ? e.start.slice(0, 10) : e.start, end, tags: [], fields: { color: calColor(e.cal), ...(e.location ? { location: e.location } : {}) }, _ext: calLabel(e.cal) };
   });
   S.extById = new Map(S.ext.map((x) => [x.id, x]));
   S.extErrors = errs;
@@ -122,8 +123,13 @@ export function calsPanel() {
   const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return isNaN(m) ? '' : m < 60 ? `${Math.max(1, m)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   return `<section class="panel" id="cals"><h2>Linked calendars</h2>
     <p class="muted small">Google, Outlook and iCloud calendars show up read-only on your calendar and Today. Paste a calendar's secret iCal link (it ends in .ics). In Google Calendar: the calendar's Settings → Integrate calendar → Secret address in iCal format.</p>
-    ${cals.map((c, i) => `<div class="trow"><label class="picker" title="Change its color"><input type="color" data-calcolor="${i}" value="${esc(c.color || DEFAULT_COLOR)}"></label><span class="grow"><b>${esc(c.name)}</b> <span class="muted small">${esc(String(c.url).replace(/^(webcal|https?):\/\//, '').slice(0, 38))}…</span></span><label class="inline small" title="Tint its all-day events like holidays"><input type="checkbox" data-act="cal-hol" data-i="${i}" ${c.holidays ? 'checked' : ''}> Holidays</label><button class="btn sm ghost danger" data-act="cal-del" data-i="${i}">Remove</button></div>`).join('')}
-    ${pushed.map((p) => `<div class="trow"><label class="picker" title="Change its color"><input type="color" data-pushcolor="${esc(p.name)}" value="${esc(calColor(p.name))}"></label><span class="grow"><b>${esc(p.name)}</b> <span class="muted small">sent by a script · ${p.count} events${p.updated ? ' · ' + ago(p.updated) : ''}</span></span><button class="btn sm ghost danger" data-act="cal-pdel" data-key="${esc(p.key)}">Remove</button></div>`).join('')}
+    ${cals.map((c, i) => `<div class="trow"><label class="picker" title="Change its color"><input type="color" data-calcolor="${i}" value="${esc(c.color || DEFAULT_COLOR)}"></label><span class="grow"><b>${esc(c.name)}</b> <span class="muted small">${esc(String(c.url).replace(/^(webcal|https?):\/\//, '').slice(0, 38))}…</span></span><label class="inline small" title="Tint its all-day events like holidays"><input type="checkbox" data-act="cal-hol" data-i="${i}" ${c.holidays ? 'checked' : ''}> Holidays</label><details class="edit"><summary class="btn sm ghost">Edit</summary><form class="calform" data-form="cal-edit" data-i="${i}">
+      <input name="name" value="${esc(c.name)}" aria-label="Calendar name" required>
+      <input name="url" value="${esc(c.url)}" aria-label="iCal link" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button class="btn sm primary">Save</button><button type="button" class="btn sm ghost danger" data-act="cal-del" data-i="${i}">Remove</button></form></details></div>`).join('')}
+    ${pushed.map((p) => `<div class="trow"><label class="picker" title="Change its color"><input type="color" data-pushcolor="${esc(p.name)}" value="${esc(calColor(p.name))}"></label><span class="grow"><b>${esc(calLabel(p.name))}</b> <span class="muted small">${calLabel(p.name) !== p.name ? esc(p.name) + ' · ' : ''}sent by a script · ${p.count} events${p.updated ? ' · ' + ago(p.updated) : ''}</span></span><details class="edit"><summary class="btn sm ghost">Edit</summary><form class="calform" data-form="cal-pname" data-name="${esc(p.name)}">
+      <input name="name" value="${esc(calLabel(p.name))}" aria-label="Name shown in Life" placeholder="${esc(p.name)}">
+      <button class="btn sm primary">Save</button><button type="button" class="btn sm ghost danger" data-act="cal-pdel" data-key="${esc(p.key)}">Remove</button></form></details></div>`).join('')}
     ${S.extErrors.length ? `<p class="warn small">Couldn't read ${esc(S.extErrors.join('; '))}</p>` : ''}
     <form class="calform" data-form="cal-add">
       <input name="name" placeholder="Name, e.g. School" aria-label="Calendar name" required>
@@ -131,7 +137,7 @@ export function calsPanel() {
       <label class="picker" title="Color"><input name="color" type="color" value="#4f7cff" aria-label="Color"></label>
       <button class="btn sm primary">Link</button>
     </form>
-    ${hidden.length ? `<h3 class="sub">Hidden events</h3>${hidden.map((h, i) => `<div class="trow"><span class="grow">${esc(h)}</span><button class="btn sm ghost" data-act="cal-unhide" data-i="${i}">Show</button></div>`).join('')}` : ''}
+    ${hidden.length ? `<h3 class="sub">Hidden events</h3>${hidden.map((h, i) => `<div class="trow"><input class="inl grow" data-hidden-i="${i}" value="${esc(h)}" aria-label="Hidden pattern" title="Edit it; saves when you leave the box"><button class="btn sm ghost" data-act="cal-unhide" data-i="${i}">Show</button></div>`).join('')}` : ''}
   </section>`;
 }
 export async function calAction(a, b) {
@@ -156,8 +162,36 @@ export async function addCal(form) {
   window.dispatchEvent(new Event('life:changed'));
 }
 
+// Settings → Linked calendars → Edit: a linked calendar's name and link, or the name Life shows for a pushed one.
+export async function editCal(form) {
+  const f = new FormData(form);
+  const name = String(f.get('name') || '').trim().slice(0, 60);
+  if (form.dataset.form === 'cal-pname') {
+    const orig = form.dataset.name, names = { ...(S.settings.cal_names || {}) };
+    if (!name || name === orig) delete names[orig]; else names[orig] = name;
+    await saveSetting('cal_names', names);
+  } else {
+    const i = Number(form.dataset.i), url = String(f.get('url') || '').trim();
+    if (!name || !url) return toast('Give it a name and a link.');
+    if (!/^(https|webcal):\/\//i.test(url)) return toast('That link should start with https:// or webcal://');
+    if (linkedCals().some((c, j) => j !== i && c.name === name)) return toast('You already have a calendar called that.');
+    await saveSetting('calendars', linkedCals().map((c, j) => (j === i ? { ...c, name, url } : c)));
+  }
+  await loadCals();
+  toast('Saved');
+  window.dispatchEvent(new Event('life:changed'));
+}
+
 // Linked and pushed calendars: change a color with the picker; it saves when you let go.
 document.addEventListener('change', async (e) => {
+  const hi = e.target.dataset?.hiddenI;
+  if (hi != null) {
+    const h = [...(S.settings.hidden_events || [])], v = e.target.value.trim();
+    if (v) h[Number(hi)] = v; else h.splice(Number(hi), 1);
+    await saveSetting('hidden_events', h);
+    await loadCals();
+    return window.dispatchEvent(new Event('life:changed'));
+  }
   const i = e.target.dataset?.calcolor, name = e.target.dataset?.pushcolor;
   if (i == null && name == null) return;
   if (i != null) await saveSetting('calendars', linkedCals().map((x, j) => (j === Number(i) ? { ...x, color: e.target.value } : x)));

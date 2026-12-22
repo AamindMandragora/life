@@ -779,3 +779,10 @@ button.pwhy.add:hover { opacity: 1; text-decoration: underline; text-underline-o
 .plsheet .hours input { min-width: 0; }
 @media (max-width: 900px) { .pl-cols { grid-template-columns: minmax(0, 1fr); gap: 24px; } .plmap { height: 280px; } }
 @media (max-width: 760px) { .plsheet .hours { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Inline-editable text in a row (token names, hidden patterns): looks like text until you touch it. */
+input.inl { border: 0; border-bottom: 1px dashed transparent; background: none; padding: 2px 0; font: inherit; color: inherit; min-width: 0; }
+input.inl:hover { border-bottom-color: var(--line); }
+input.inl:focus { outline: 0; border-bottom-color: var(--ink); }
+.trow:has(> details.edit[open]) { flex-wrap: wrap; }
+.trow > details.edit[open] .calform, .trow > details.edit[open] .spform { margin-top: 6px; }

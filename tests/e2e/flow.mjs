@@ -142,6 +142,36 @@ await step('goals: add habit and reward, task points', async () => {
   await p.goto(BASE + '/#/goals'); await p.waitForTimeout(500);
   await p.screenshot({ path: SP + '/f_goals.png', fullPage: true });
 });
+await step('edit settings things in place', async () => {
+  const get = (k) => p.evaluate(async (k) => (await (await fetch('/api/settings', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json())[k], k);
+  await p.goto(BASE + '/#/settings'); await p.waitForTimeout(600);
+  // a linked calendar: rename it and change its link
+  await p.fill('[data-form=cal-add] [name=name]', 'Cal A'); await p.fill('[data-form=cal-add] [name=url]', 'https://example.com/a.ics');
+  await p.click('[data-form=cal-add] button'); await p.waitForTimeout(800);
+  await p.click('#cals .trow:has-text("Cal A") summary');
+  await p.fill('[data-form=cal-edit] [name=name]', 'Cal B'); await p.fill('[data-form=cal-edit] [name=url]', 'https://example.com/b.ics');
+  await p.click('[data-form=cal-edit] button.primary'); await p.waitForTimeout(800);
+  const cals = await get('calendars');
+  if (cals?.[0]?.name !== 'Cal B' || !cals[0].url.endsWith('b.ics')) throw new Error('calendar not edited: ' + JSON.stringify(cals));
+  // a special day: change its name, date and kind
+  await p.fill('[data-form=sp-add] [name=title]', 'Mom bday'); await p.fill('[data-form=sp-add] [name=date]', '1970-03-04');
+  await p.click('[data-form=sp-add] button'); await p.waitForTimeout(600);
+  await p.click('#special .trow:has-text("Mom bday") summary');
+  await p.fill('[data-form=sp-edit] [name=title]', 'Mom birthday'); await p.fill('[data-form=sp-edit] [name=date]', '1970-03-05');
+  await p.check('[data-form=sp-edit] [name=noyear]');
+  await p.click('[data-form=sp-edit] button.primary'); await p.waitForTimeout(600);
+  const sp = await get('special_days');
+  if (sp?.length !== 1 || sp[0].title !== 'Mom birthday' || sp[0].date !== '0000-03-05') throw new Error('special day not edited: ' + JSON.stringify(sp));
+  // a token: rename it
+  await p.click('[data-act=token][data-scope=feed]'); await p.waitForTimeout(500);
+  await p.goto(BASE + '/#/'); await p.waitForTimeout(200); await p.goto(BASE + '/#/settings'); await p.waitForTimeout(700);
+  const ti = p.locator('input[data-token]').last();
+  await ti.fill('Phone calendar'); await ti.press('Tab'); await p.waitForTimeout(500);
+  const toks = await p.evaluate(async () => (await (await fetch('/api/tokens', { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()).map((t) => t.label));
+  if (!toks.includes('Phone calendar')) throw new Error('token not renamed: ' + toks);
+  await p.click('#cals .trow:has-text("Cal B") summary');
+  await p.screenshot({ path: SP + '/f_settings_edit.png', fullPage: true });
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

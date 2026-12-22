@@ -1,6 +1,6 @@
 // Life app shell: navigation, routing and the actions every screen shares.
 import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
-import { loadCals, linkedCals, pushedCals, calAction, addCal } from '/extcal.js';
+import { loadCals, linkedCals, pushedCals, calAction, addCal, editCal } from '/extcal.js';
 import { addSpecial, spAction, specialsChanged } from '/special.js';
 import { schoolAction, saveCanvas } from '/school.js';
 import { placesPage, placesAction, savePlace } from '/places.js';
@@ -201,7 +201,8 @@ document.addEventListener('submit', async (e) => {
   if (['habit', 'reward', 'goal'].includes(e.target.dataset.form)) { e.preventDefault(); await goalsSubmit(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'place') { e.preventDefault(); await savePlace(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'canvas') { e.preventDefault(); await saveCanvas(e.target).catch((err) => toast(err.message)); return; }
-  if (e.target.dataset.form === 'sp-add') { e.preventDefault(); await addSpecial(e.target).catch((err) => toast(err.message)); return; }
+  if (['cal-edit', 'cal-pname'].includes(e.target.dataset.form)) { e.preventDefault(); await editCal(e.target).catch((err) => toast(err.message)); return; }
+  if (['sp-add', 'sp-edit'].includes(e.target.dataset.form)) { e.preventDefault(); await addSpecial(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'cal-add') { e.preventDefault(); await addCal(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form !== 'freq') return;
   e.preventDefault();

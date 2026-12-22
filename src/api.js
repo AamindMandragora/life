@@ -189,6 +189,12 @@ export async function handleApi(req, env, url, uid) {
       const token = await makeToken(env, uid, scope, b.label || null);
       return json({ token, scope, ...(scope === 'feed' ? { url: `${url.origin}/cal/${token}.ics` } : scope === 'mcp' ? { url: `${url.origin}/mcp/${token}` } : {}) }, 201);
     }
+    if ((m === 'PATCH' || m === 'PUT') && id) {
+      const b = await req.json().catch(() => ({}));
+      const label = String(b.label ?? '').trim().slice(0, 60) || null;
+      await env.DB.prepare('UPDATE tokens SET label=? WHERE user_id=? AND substr(hash,1,12)=?').bind(label, uid, id).run();
+      return json({ ok: true, id, label });
+    }
     if (m === 'DELETE' && id) { await env.DB.prepare('DELETE FROM tokens WHERE user_id=? AND substr(hash,1,12)=?').bind(uid, id).run(); return json({ ok: true }); }
   }
 
