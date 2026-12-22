@@ -10,7 +10,8 @@ permissions:
 concurrency: { group: ios, cancel-in-progress: true }
 jobs:
   build:
-    runs-on: macos-15
+    # The Intel Macs: GitHub's arm64 ones are often too busy to pick the job up at all.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: tools
