@@ -31,6 +31,7 @@ function parseRoute() {
   if (a === 'db') return { name: 'db', q };
   if (a === 'v') return { name: 'view', id: b };
   if (a === 's') return { name: 'shared', id: b };
+  if (a === 't' && parts.slice(1).join('/') === 'places') return { name: 'places' }; // the Places view is the places page
   if (a === 't') return { name: 'tag', tag: parts.slice(1).join('/') };
   if (a === 'i') return { name: 'item', id: b };
   if (a === 'widgets') return b ? { name: 'widget', id: b } : { name: 'widgets' };
@@ -65,14 +66,13 @@ function nav() {
       <a class="${on(r.name === 'db')}" href="#/db">All items</a>
       <a class="${on(r.name === 'goals')}" href="#/goals">Goals<span class="navpts" id="nav-pts" title="Points this week" ${S.progress ? '' : 'hidden'}>${S.progress?.week ?? ''}</span></a>
       <a class="${on(r.name === 'together')}" href="#/together">Together${S.requests?.incoming?.length ? `<span class="count">${S.requests.incoming.length}</span>` : ''}${S.friends?.length ? `<span class="faces">${S.friends.map((f, i) => `<span class="pdot" style="--pc:${personColor(i + 1, f)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}</a>
-      <a class="${on(r.name === 'places')}" href="#/places">Places</a>
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
-    <nav class="side-nav tree">${tags.map((t) => node(t, 0)).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
+    <nav class="side-nav tree">${tags.filter((t) => t !== 'places').map((t) => node(t, 0)).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
     ${shared.length ? `<div class="side-h"><span>Shared with you</span></div><nav class="side-nav">${shared.map((s) => `<a class="${on(r.name === 'shared' && r.id === s.id)}" href="#/s/${s.id}"><span class="pdot" style="--pc:${personColor(1 + (S.friends || []).findIndex((f) => f.id === s.owner.id), S.friends?.find((f) => f.id === s.owner.id))}"></span><span class="tl">${esc(s.name)}</span><span class="muted small">${esc(s.owner.name.split(' ')[0])}</span></a>`).join('')}</nav>` : ''}
-    ${S.views.length ? `<div class="side-h"><span>Views</span></div><nav class="side-nav">${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>` : ''}
+    <div class="side-h"><span>Views</span></div><nav class="side-nav"><a class="${on(r.name === 'places')}" href="#/places">${icon('pin', 14)}Places</a>${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>
     <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
-  const title = { goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag || ''), shared: (S.shares?.in || []).find((s) => s.id === r.id)?.name || 'Shared', view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
+  const title = { places: 'Places', goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag || ''), shared: (S.shares?.in || []).find((s) => s.id === r.id)?.name || 'Shared', view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
 }
