@@ -51,6 +51,7 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | DELETE | `/items/:id` | also removes its relations |
 | POST | `/items/:id/done` | `{undo?, on?}`; for a repeating item use `on` or `:id` = `id@YYYY-MM-DD` |
 | GET | `/range?from=&to=&kind=&tag=` | every event occurrence and task due in the window, repeating items expanded: `{ref, id, occ, kind, title, start, end, due, all_day, done, repeats, tags, fields}` |
+| GET | `/widget?tag=` | everything the phone widgets show in one reply: points, todo, events (two weeks), month counts, goals, habits, rewards, people (scoreboard), special days, pages; `tag` adds that page as `page` |
 | GET | `/day/:date?` | events (with tasks before / during / after each), due, overdue |
 | GET / POST | `/rels` (`?item=id`) | POST `{from, to, type, occ?}` |
 | DELETE | `/rels/:id` | |

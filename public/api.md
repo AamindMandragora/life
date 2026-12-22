@@ -64,6 +64,7 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | PUT / DELETE | `/widgets/:id` | |
 | GET | `/settings` · PUT `/settings/:key` | body is JSON. `tz`, `week_start` (0 Sun, 1 Mon), `clock` (12/24), `hide_done` |
 | GET / POST | `/tokens` | `{scope: api|feed|mcp, label}`, returns the token once |
+| PATCH | `/tokens/:id` | `{label}`: rename it |
 | DELETE | `/tokens/:id` | |
 | GET | `/export` · POST `/import` | backup and restore |
 

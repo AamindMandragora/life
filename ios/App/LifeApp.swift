@@ -34,6 +34,13 @@ struct LifeApp: App {
     }
 
     private func connect(_ link: URL) {
+        // A widget tap: lifeapp://open?path=/t/school opens that page.
+        if link.scheme == "lifeapp", link.host == "open" {
+            let path = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value ?? "/"
+            let base = Shared.server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let u = URL(string: base + "/#" + (path.hasPrefix("/") ? path : "/" + path)) { url = u }
+            return
+        }
         guard link.scheme == "lifeapp", link.host == "connect",
               let q = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems else { return }
         if let s = q.first(where: { $0.name == "server" })?.value, !s.isEmpty { Shared.server = s }

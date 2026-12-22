@@ -160,7 +160,7 @@ let iosKey = null;
 const widgetKey = async () => (iosKey ||= (await api('tokens', { method: 'POST', body: { scope: 'api', label: 'iPhone widget' } })).token);
 async function scriptableSource() {
   const s = await (await fetch('/ios/life-widget.js')).text();
-  return s.replace('__BASE__', location.origin).replace("args.widgetParameter || ''", `args.widgetParameter || '${await widgetKey()}'`);
+  return s.replace('__BASE__', location.origin).replace("const KEY = '';", `const KEY = '${await widgetKey()}';`);
 }
 export async function iosAction(a) {
   if (a === 'ios-scriptable') {
@@ -266,12 +266,13 @@ export async function settingsPage(root) {
         <div class="ios-opt"><h3>Easiest: Scriptable</h3><p class="muted small">No computer, nothing to sideload. A free app that runs Life as a home-screen widget.</p>
           <ol class="steps"><li><a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Get Scriptable</a> from the App Store.</li>
             <li>On your iPhone, tap <button class="link" data-act="ios-scriptable">Add Life to Scriptable</button>, then open the download. Your key is already in it.</li>
-            <li>Long-press your home screen → + → Scriptable → Add. Tap the widget and pick <b>Life</b>.</li></ol>
+            <li>Long-press your home screen → + → Scriptable → pick a size (large is the big 2×2) → Add. Tap the widget and pick <b>Life</b>.</li>
+            <li>Want a different one? In the same place, type a word in <b>Parameter</b>: <code>todo</code>, <code>next</code>, <code>month</code>, <code>points</code>, <code>goals</code>, <code>habits</code>, <code>score</code>, <code>birthdays</code>, or a page name like <code>school</code>. Add as many as you like.</li></ol>
           <p class="muted small">Download didn't open? <button class="link" data-act="ios-copy">Copy the script</button> and paste it into a new Scriptable script.</p></div>
         <div class="ios-opt"><h3>Or: the Life app</h3><p class="muted small">A real app with its own widget (small, medium, lock screen). Needs <a href="https://sidestore.io" target="_blank" rel="noopener">SideStore</a> or <a href="https://altstore.io" target="_blank" rel="noopener">AltStore</a> on your phone (one-time setup).</p>
           <ol class="steps"><li>Add the Life source: <a class="link" href="sidestore://source?url=https%3A%2F%2Fgithub.com%2FAamindMandragora%2Flife%2Freleases%2Fdownload%2Fios-latest%2Faltstore.json">SideStore</a> · <a class="link" href="altstore://source?url=https%3A%2F%2Fgithub.com%2FAamindMandragora%2Flife%2Freleases%2Fdownload%2Fios-latest%2Faltstore.json">AltStore</a>. Install Life from it.</li>
             <li>Tap <button class="link" data-act="ios-connect">Connect the app</button>. It opens Life and signs it and the widget in.</li>
-            <li>Long-press your home screen → + → Life.</li></ol>
+            <li>Long-press your home screen → + → Life. Swipe through ten widgets (Today, To do, Up next, Calendar, Points, Big goals, Habits, Scoreboard, A page, Birthdays), each in small, medium and large. Tap a box on one to finish a task.</li></ol>
           <p class="muted small">Updates show up in SideStore/AltStore. With a free Apple ID they re-sign the app every 7 days on their own.</p></div>
       </div></section>
     <section class="panel"><h2>Calendar</h2>

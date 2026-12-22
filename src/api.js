@@ -6,6 +6,7 @@ import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS } from '
 import { makeToken } from './auth.js';
 import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf, sharesOf } from './social.js';
 import { handleGame } from './game.js';
+import { widgetData } from './widgetdata.js';
 
 export const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...headers } });
 const PRIVATE = new Set(['push_subs', 'push_last', 'push_log', 'nudged']);
@@ -97,6 +98,7 @@ export async function handleApi(req, env, url, uid) {
     }
   }
 
+  if (res === 'widget' && m === 'GET') return json(await widgetData(env, uid, sp));
   if (res === 'range' && m === 'GET') {
     const nowL = await localNow(env, uid);
     const from = sp.from || nowL.slice(0, 10), to = sp.to || addDay(from, 6);
