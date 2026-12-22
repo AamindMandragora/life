@@ -133,14 +133,14 @@ export function placesPage(root) {
       <span class="sub muted small">${[t ? timeText(t) : '', esc(p.fields?.address || '')].filter(Boolean).join(' · ') || (ll(p) ? '' : 'No address yet')}</span></span>
       ${p !== home() ? `<a class="btn sm ghost" href="${directions(p)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm ghost" data-act="pl-edit" data-id="${p.id}">Edit</button></div>`;
   };
-  const bus = !buses ? '<p class="muted small">Live departures at the three stops closest to you.</p>' : buses.loading ? '<p class="muted small">Looking…</p>' : buses.error ? `<p class="muted small">${esc(buses.error)}</p>`
-    : buses.stops.map((st) => `<div class="stop"><div><b>${esc(st.name)}</b> <span class="muted small">${st.walk} min walk</span></div>${st.departures.length ? st.departures.map((d) => `<div class="dep"><span class="route" style="background:${esc(d.color || 'var(--ink)')};color:${esc(d.text || '#fff')}">${esc(String(d.route).split(' ')[0])}</span><span class="grow">${esc(d.headsign)}</span><b>${d.mins <= 0 ? 'now' : d.mins + ' min'}</b>${d.live ? '' : ' <span class="muted small">sched.</span>'}</div>`).join('') : '<div class="muted small">Nothing soon.</div>'}</div>`).join('');
+  const bus = !buses ? '<p class="muted small">Live departures at the three stops closest to you.</p>' : buses.loading && !buses.stops ? '<p class="muted small">Looking…</p>' : buses.error ? `<p class="muted small">${esc(buses.error)}</p>`
+    : buses.stops.length ? buses.stops.map(stopCard).join('') + `<p class="muted small bus-at">Updated ${fmtTime(new Date(buses.at).toTimeString().slice(0, 5))}</p>` : '<p class="muted small">No stops within a 15 minute walk.</p>';
   root.innerHTML = `<div class="page places">
     <header class="ph"><h1>Places</h1><div class="row-btns"><button class="btn sm ghost" data-act="pl-locate">Use my location</button><button class="btn sm primary" data-act="pl-edit">+ Place</button></div></header>
-    <div class="plmap" id="plmap">${ps.some(ll) ? '' : '<p class="muted">Add a place with an address and it shows up here. Name one "Home" to time trips from there when Life doesn\'t know where you are.</p>'}</div>
+    <div class="plmap" id="plmap">${ps.some(ll) || buses?.stops?.length ? '' : '<p class="muted">Add a place with an address and it shows up here. Name one "Home" to time trips from there when Life doesn\'t know where you are.</p>'}</div>
     <div class="pl-cols">
       <section class="panel"><h2>Getting there</h2>${from ? `<p class="muted small">Times ${from}.</p>` : ''}${ps.map(row).join('') || '<p class="muted small">No places yet.</p>'}</section>
-      <section class="panel buses"><h2>Buses near you</h2>${bus}<div class="row-btns"><button class="btn sm ghost" data-act="pl-buses">${buses?.stops ? 'Refresh' : 'Show buses'}</button></div></section>
+      <section class="panel buses"><h2>Buses near you</h2>${bus}<div class="row-btns"><button class="btn sm ghost" data-act="pl-buses">${buses?.loading ? 'Looking…' : buses?.stops ? 'Refresh' : 'Show buses'}</button></div></section>
     </div></div>`;
   drawMap(ps);
   if (!PT.at || Date.now() - PT.at > 120000) travelTimes(false).then(() => PT.from && window.dispatchEvent(new Event('life:changed')));
@@ -148,7 +148,7 @@ export function placesPage(root) {
 async function drawMap(ps) {
   const pts = ps.filter(ll);
   const el = document.getElementById('plmap');
-  if (!pts.length || !el) return;
+  if ((!pts.length && !buses?.stops?.length) || !el) return;
   const L = await loadLeaflet().catch(() => null);
   if (!L || !el.isConnected) return;
   map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
@@ -157,14 +157,46 @@ async function drawMap(ps) {
   const marks = pts.map((p) => L.circleMarker([ll(p).lat, ll(p).lon], { radius: 7, color: '#fff', weight: 2, fillColor: accent, fillOpacity: 1 }).addTo(map).bindTooltip(esc(p.title), { direction: 'top', offset: [0, -6] }).on('click', () => document.querySelector(`[data-pid="${p.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })));
   const me = here();
   if (me) marks.push(L.circleMarker([me.lat, me.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map).bindTooltip('You'));
+  for (const st of buses?.stops || []) marks.push(L.circleMarker([st.lat, st.lon], { radius: 5, color: '#fff', weight: 2, fillColor: '#444', fillOpacity: 1 }).addTo(map).bindTooltip(esc(st.name)));
   map.fitBounds(L.featureGroup(marks).getBounds().pad(0.25), { maxZoom: 16 });
 }
-async function showBuses() {
-  buses = { loading: true }; window.dispatchEvent(new Event('life:changed'));
-  const o = origin(await locate(true));
+// One stop: its departures grouped by route and direction, soonest first, so each line reads "22 Illini to Lincoln Square: 3, 13, 28 min".
+function stopCard(st) {
+  const groups = new Map();
+  for (const d of st.departures) {
+    const k = d.route + '|' + d.headsign;
+    if (!groups.has(k)) groups.set(k, { ...d, times: [] });
+    groups.get(k).times.push(d);
+  }
+  const mins = (d) => (d.mins <= 0 ? 'now' : d.mins);
+  const line = (g) => {
+    const [num, ...name] = String(g.route).split(' ');
+    const head = String(g.headsign || ''), dir = { N: 'North', S: 'South', E: 'East', W: 'West' }[(head.match(new RegExp('^' + num + '([NSEW])', 'i')) || [])[1]?.toUpperCase()];
+    let to = head.replace(new RegExp('^' + num + '\\S*\\s*', 'i'), '');
+    const nm = name.join(' ');
+    if (nm && to.toLowerCase().startsWith(nm.toLowerCase())) to = to.slice(nm.length).trim();
+    const title = to || nm || head, sub = [to ? nm : '', dir ? dir + 'bound' : ''].filter(Boolean).join(' · ');
+    const first = g.times[0], miss = first.mins > 0 && first.mins < st.walk;
+    return `<div class="dep${miss ? ' miss' : ''}"><span class="route" style="background:${esc(g.color || 'var(--ink)')};color:${esc(g.text || '#fff')}">${esc(num)}</span>
+      <span class="grow"><span class="to">${esc(title)}</span>${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}</span>
+      <span class="when">${first.live ? '<i class="live" title="Live"></i>' : ''}<b>${mins(first)}</b>${g.times.slice(1, 3).map((d) => `<span class="muted">${mins(d)}</span>`).join('')}<span class="muted small">min</span></span></div>`;
+  };
+  return `<div class="stop"><div class="stop-h"><b>${esc(st.name)}</b><span class="muted small">${st.walk} min walk</span></div>${groups.size ? [...groups.values()].map(line).join('') : '<div class="muted small">Nothing in the next hour.</div>'}</div>`;
+}
+
+let busTimer = null;
+async function showBuses(quiet) {
+  if (!quiet) { buses = { ...buses, loading: true, error: null }; window.dispatchEvent(new Event('life:changed')); }
+  const o = origin(await locate(!quiet));
   if (!o) buses = { error: "Life doesn't know where you are, and you have no Home place with an address." };
-  else try { buses = { stops: await api(`transit/near?lat=${o.lat}&lon=${o.lon}&n=3`) }; } catch (e) { buses = { error: /MTD_API_KEY/.test(e.message) ? 'Bus times need the MTD key on the server.' : e.message }; }
+  else try { buses = { stops: await api(`transit/near?lat=${o.lat}&lon=${o.lon}&n=3`), at: Date.now() }; } catch (e) { buses = { error: /MTD_API_KEY/.test(e.message) ? 'Bus times need the MTD key on the server.' : e.message }; }
   window.dispatchEvent(new Event('life:changed'));
+  // Keep them fresh while the page is open; MTD's own cache is 30 seconds.
+  clearInterval(busTimer);
+  if (buses.stops) busTimer = setInterval(() => {
+    if (!document.querySelector('.page.places')) { clearInterval(busTimer); busTimer = null; return; }
+    if (!document.hidden && !document.querySelector('#sheet[open], dialog[open]')) showBuses(true);
+  }, 60000);
 }
 
 // ---------- add / edit ----------

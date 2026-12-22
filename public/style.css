@@ -739,9 +739,22 @@ button.pwhy.add:hover { opacity: 1; text-decoration: underline; text-underline-o
 .chip { display: inline-block; font: 600 10.5px/1.6 var(--sans); padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
 .chip.ok { background: color-mix(in srgb, #1f9d55 14%, transparent); color: #1a7f46; }
 .chip.late { background: color-mix(in srgb, #d23f3a 12%, transparent); color: #b42318; }
-.buses .stop { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.buses .dep { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
-.buses .route { font: 700 11px/1 var(--sans); padding: 4px 6px; min-width: 26px; text-align: center; }
+.buses .stop { padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
+.buses .stop:first-of-type { padding-top: 4px; }
+.buses .stop-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.buses .stop-h b { font-size: 14px; }
+.buses .dep { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; }
+.buses .dep + .dep { border-top: 1px dashed var(--line); }
+.buses .dep .grow { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.buses .dep .to { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.buses .dep .grow .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.buses .dep.miss { opacity: .45; }
+.buses .route { font: 700 12px/1 var(--sans); padding: 6px 0; width: 34px; text-align: center; flex: none; border-radius: 3px; }
+.buses .when { display: flex; align-items: baseline; gap: 6px; flex: none; font-variant-numeric: tabular-nums; }
+.buses .when b { font-size: 17px; }
+.buses .live { width: 7px; height: 7px; border-radius: 50%; background: #1f9d55; display: inline-block; align-self: center; animation: livepulse 2s ease-in-out infinite; }
+@keyframes livepulse { 50% { opacity: .35; } }
+.buses .bus-at { margin-top: 8px; }
 .leave { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--accent-ink, var(--accent)); font-weight: 600; }
 .plsheet .hours { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .plsheet .hours label { display: flex; flex-direction: column; font-size: 11px; color: var(--ink-2); gap: 2px; }
