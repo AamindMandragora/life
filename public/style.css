@@ -664,6 +664,8 @@ input[type=checkbox].cb:checked { background: var(--accent); border-color: var(-
 ::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
 ::-webkit-scrollbar-corner { background: transparent; }
 .picker { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--ink-2); margin-left: 6px; }
+.picker input[type=radio][hidden] { display: none; }
+.picker:has(input[type=radio]:checked) input[type=color] { outline: 2px solid var(--ink); outline-offset: 2px; }
 .picker input[type=color] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); background: none; cursor: pointer; }
 .picker input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
 .picker input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }

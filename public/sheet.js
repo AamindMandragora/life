@@ -260,9 +260,10 @@ async function save() {
 
 export function bindSheet() {
   const d = dlg();
-  d.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+  // Other sheets (places, page settings) reuse this dialog with forms of their own; only the item editor saves here.
+  d.addEventListener('submit', (e) => { if (e.target.id !== 'sheet-form') return; e.preventDefault(); save(); });
   d.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest('#sheet-form')) { e.preventDefault(); save(); }
     if (e.key === 'Enter' && e.target.id === 'f-tag') { e.preventDefault(); readForm(); e.target.value = ''; render(); $('#f-tag')?.focus(); }
     if (e.key === 'Enter' && e.target.id === 'f-relq') { e.preventDefault(); $('#f-relres .relhit')?.click(); }
   });

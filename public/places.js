@@ -1,7 +1,7 @@
 // Places: info items tagged "places", with fields address, lat, lon, hours ("7-23,7-23,7-23,7-23,7-23,9-18,closed", Mon to Sun) and aliases.
 // The Places page maps them, says how long each takes to reach from where you are (walking, or one MTD bus),
 // and shows live buses at the stops near you. An event whose location names a place gets a "leave by" on Today.
-import { S, $, esc, api, toast, createItem, patchItem, deleteItem, fmtTime, nowLocal } from '/ui.js';
+import { PALETTE, S, $, esc, api, toast, createItem, patchItem, deleteItem, fmtTime, nowLocal } from '/ui.js';
 import { addMin, hasTag } from '/core.js';
 
 export const places = () => S.items.filter((x) => x.kind === 'info' && hasTag(x, 'places'));
@@ -129,7 +129,7 @@ export function placesPage(root) {
   const from = PT.from ? (PT.from.name === 'you' ? `from where you are <span class="muted small">(${esc(PT.from.src)})</span>` : 'from Home') : '';
   const row = (p) => {
     const o = openNow(p), t = PT.by[p.id];
-    return `<div class="trow place" data-pid="${p.id}"><span class="pdot" style="--pc:var(--accent)"></span><span class="grow"><span class="pl-name"><b>${esc(p.title)}</b>${o ? `<span class="chip ${o.open ? 'ok' : 'late'}">${esc(o.text)}</span>` : ''}</span>
+    return `<div class="trow place" data-pid="${p.id}"><span class="pdot" style="--pc:${esc(p.fields?.color || 'var(--accent)')}"></span><span class="grow"><span class="pl-name"><b>${esc(p.title)}</b>${o ? `<span class="chip ${o.open ? 'ok' : 'late'}">${esc(o.text)}</span>` : ''}</span>
       <span class="sub muted small">${[t ? timeText(t) : '', esc(p.fields?.address || '')].filter(Boolean).join(' · ') || (ll(p) ? '' : 'No address yet')}</span></span>
       ${p !== home() ? `<a class="btn sm ghost" href="${directions(p)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm ghost" data-act="pl-edit" data-id="${p.id}">Edit</button></div>`;
   };
@@ -154,7 +154,7 @@ async function drawMap(ps) {
   map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#7047eb';
-  const marks = pts.map((p) => L.circleMarker([ll(p).lat, ll(p).lon], { radius: 7, color: '#fff', weight: 2, fillColor: accent, fillOpacity: 1 }).addTo(map).bindTooltip(esc(p.title), { direction: 'top', offset: [0, -6] }).on('click', () => document.querySelector(`[data-pid="${p.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })));
+  const marks = pts.map((p) => L.circleMarker([ll(p).lat, ll(p).lon], { radius: 7, color: '#fff', weight: 2, fillColor: p.fields?.color || accent, fillOpacity: 1 }).addTo(map).bindTooltip(esc(p.title), { direction: 'top', offset: [0, -6] }).on('click', () => document.querySelector(`[data-pid="${p.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })));
   const me = here();
   if (me) marks.push(L.circleMarker([me.lat, me.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map).bindTooltip('You'));
   for (const st of buses?.stops || []) marks.push(L.circleMarker([st.lat, st.lon], { radius: 5, color: '#fff', weight: 2, fillColor: '#444', fillOpacity: 1 }).addTo(map).bindTooltip(esc(st.name)));
@@ -207,11 +207,14 @@ function placeSheet(p) {
     <input class="title-in" name="title" value="${esc(p?.title || '')}" placeholder="Name, e.g. Home, Grainger, ARC" required>
     <div class="frow"><label>Address</label><div class="fin"><input name="address" value="${esc(p?.fields?.address || '')}" placeholder="1405 W Springfield Ave, Urbana"></div></div>
     <div class="frow"><label>Also called</label><div class="fin"><input name="aliases" value="${esc(p?.fields?.aliases || '')}" placeholder="CIF, Campus Instructional Facility"></div></div>
+    <div class="frow"><label>Color</label><div class="fin wrap">${PALETTE.map((c) => `<label class="sw"><input type="radio" name="color" value="${c}" ${p?.fields?.color === c ? 'checked' : ''}><span style="--c:${c}"></span></label>`).join('')}
+      <label class="picker" title="Any color"><input type="radio" name="color" id="pl-custom" value="${esc(p?.fields?.color || '')}" ${p?.fields?.color && !PALETTE.includes(p.fields.color) ? 'checked' : ''} hidden><input type="color" id="pl-pick" value="${esc(/^#[0-9a-f]{6}$/i.test(p?.fields?.color || '') ? p.fields.color : '#7047eb')}"><span>Custom</span></label></div></div>
     <div class="frow"><label>Hours</label><div class="fin hours">${DAYS.map((n, i) => `<label>${n}<input name="h${i}" value="${esc(h[i] || '')}" placeholder="7-23"></label>`).join('')}</div></div>
     <p class="muted small">Hours like 7-23 or 9.5-17, or "closed". An event whose location names this place (or one of its other names) gets a leave-by time.</p>
     <div class="row-btns">${p ? `<button type="button" class="btn sm ghost danger" data-act="pl-del" data-id="${p.id}">Remove</button>` : ''}<span class="grow"></span><button class="btn sm primary">Save</button></div>
     <input type="hidden" name="id" value="${p?.id || ''}"></form>`;
   d.onclick = (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); };
+  d.querySelector('#pl-pick').oninput = (e) => { const r = d.querySelector('#pl-custom'); r.value = e.target.value; r.checked = true; };
   if (!d.open) d.showModal();
 }
 export async function savePlace(form) {
@@ -221,7 +224,7 @@ export async function savePlace(form) {
   if (!title) return toast('Give it a name.');
   const address = String(f.get('address') || '').trim();
   const hours = DAYS.map((_, i) => String(f.get('h' + i) || '').trim().toLowerCase());
-  const fields = { address: address || null, aliases: String(f.get('aliases') || '').trim() || null, hours: hours.some(Boolean) ? hours.join(',') : null };
+  const fields = { address: address || null, aliases: String(f.get('aliases') || '').trim() || null, hours: hours.some(Boolean) ? hours.join(',') : null, color: String(f.get('color') || '') || null };
   if (address && address !== old?.fields?.address) {
     try {
       const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`)).json();
