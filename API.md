@@ -131,19 +131,21 @@ Scores are computed on the server from its own clock and kept in an append-only 
   - **Extra** (beyond a habit's target for that day/week): +50%.
 - Undoing a completion voids its entry; friends can **dispute** an entry for 3 days, which holds its points until they withdraw.
 - A **habit** is `{name, tag?, query?, target, period: "day"|"week", stake}`. Tasks under the tag (and/or with the word in the title) count. When a period closes short, you lose `stake` per missing completion and the streak breaks. The period a habit is created in is free. Changing its target, period, tag or word restarts it.
+- A **goal** is `{name, tags[], query?, why?, levels[]}`: a big aim over some tags (and/or a word in titles). Points from matching tasks, minus stakes lost on habits under its tags, are its score; level n to n+1 takes 5n points. `levels` optionally names the levels in order.
 - A **reward** is `{name, cost?, habit_id?, streak?}`. Claiming spends `cost` points; a streak reward can be claimed once per streak. Friends get a push when you claim one.
 - Level n takes 10 + 20 + … + 10n lifetime points.
 
 | | |
 |---|---|
 | `GET /api/progress` | balance, week, today_points, lifetime, level, habits (count, target, streak, best, at_risk), rewards (can_claim), recent ledger, per_day |
+| `GET/POST /api/goals`, `PUT/DELETE /api/goals/:id` | `progress.goals` adds score, level, level_name, level_progress, level_needs, week, habits |
 | `GET/POST /api/habits`, `PUT/DELETE /api/habits/:id` | |
 | `GET/POST /api/rewards`, `PUT/DELETE /api/rewards/:id`, `POST /api/rewards/:id/claim` | |
 | `POST /api/friends/:id/dispute` `{entry, on?}` | `on: false` withdraws |
 
 `GET /api/together` includes each person's `progress` (private items show as "Something private"). `PUT /api/me` also takes `color` (`#rrggbb`, or null).
 
-MCP tools: `get_progress`, `save_habit`, `delete_habit`, `save_reward`, `delete_reward`, `claim_reward`, `dispute_completion`; `get_scoreboard` is points-based.
+MCP tools: `get_progress`, `save_goal`, `delete_goal`, `save_habit`, `delete_habit`, `save_reward`, `delete_reward`, `claim_reward`, `dispute_completion`; `get_scoreboard` is points-based.
 
 ## MCP
 

@@ -4,7 +4,7 @@ import * as db from './store.js';
 import { dayView, rangeRows, itemDetail, localNow } from './api.js';
 import { friendsOf, requestsOf, requestFriend, acceptFriend, dropRequest, unfriend, resolveFriend, shareable, handleOf, ensureHandle, userName } from './social.js';
 import { REL, addDay, splitRef } from '../public/core.js';
-import { forFriend, progress, saveHabit, deleteHabit, saveReward, deleteReward, claimReward, dispute } from './game.js';
+import { forFriend, progress, saveGoal, deleteGoal, saveHabit, deleteHabit, saveReward, deleteReward, claimReward, dispute } from './game.js';
 
 const PROTOCOL = '2025-06-18';
 const INSTRUCTIONS = `Life is a shared planner. Everything is an item of one of three kinds:
@@ -54,6 +54,8 @@ const TOOLS = [
   ['remove_friend', 'Remove friend', D, 'Stop sharing with a friend (both ways).', O({ friend: str('id or @handle') }, ['friend'])],
   ['get_scoreboard', 'Get scoreboard', RO, 'You and your friends side by side: points this week and today, level, each habit (count, target, streak, at risk) and recent points (with entry ids for dispute_completion).', O({})],
   ['get_progress', 'Get progress', RO, 'Points (balance, this week, today, lifetime, level), every habit with this period\'s count, streak and best, rewards with whether they can be claimed, and the recent points history.', O({})],
+  ['save_goal', 'Save goal', W, 'Create (no id) or change a big goal (get an internship, lose weight). tags = the tags its work lives under (and/or query = a word in task titles); every point from matching tasks, and stakes lost on habits under those tags, counts toward its own score and level (level n -> n+1 takes 5n points). levels = optional level names in order; why = optional reason.', O({ id: str(), name: str(), tags: { type: 'array', items: { type: 'string' } }, query: str(), why: str(), levels: { type: 'array', items: { type: 'string' } } }, ['name'])],
+  ['delete_goal', 'Delete goal', D, 'Drop a big goal (points stay).', O({ id: str() }, ['id'])],
   ['save_habit', 'Save habit', W, 'Create (no id) or change a habit: a target number of tasks per day or week, counted from tasks under a tag (and/or with a word in the title). stake = points lost per missing completion when a period ends short (default 1). Changing the target, period, tag or word restarts the habit.', O({ id: str(), name: str(), tag: str(), query: str('word that must be in the task title'), target: { type: 'number' }, period: { type: 'string', enum: ['day', 'week'] }, stake: { type: 'number' } }, ['name', 'target', 'period'])],
   ['delete_habit', 'Delete habit', D, 'Stop tracking a habit (its history stays in the points log).', O({ id: str() }, ['id'])],
   ['save_reward', 'Save reward', W, 'Create (no id) or change a reward: cost in points, and/or a streak length on a habit (habit_id + streak). Claiming spends the points.', O({ id: str(), name: str(), cost: { type: 'number' }, habit_id: str(), streak: { type: 'number' }, note: str() }, ['name'])],
@@ -133,10 +135,12 @@ const handlers = {
       const all = await db.loadAll(env, p);
       const priv = Object.entries(all.tags || {}).filter(([, c]) => c?.private).map(([t]) => t);
       const pr = p === uid ? await progress(env, p) : forFriend(await progress(env, p), priv);
-      return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), points_this_week: pr.week, points_today: pr.today_points, level: pr.level, habits: pr.habits.map((h) => ({ name: h.name, count: h.count, target: h.target, period: h.period, streak: h.streak, at_risk: h.at_risk })), recent: pr.recent.slice(0, 15).map((e) => ({ entry: e.id, kind: e.kind, title: e.title, points: e.points, status: e.status, at: e.at, why: e.detail?.reasons })) };
+      return { id: p, me: p === uid, name: await userName(env, p), handle: await handleOf(env, p), points_this_week: pr.week, points_today: pr.today_points, level: pr.level, goals: (pr.goals || []).map((g) => ({ name: g.name, level: g.level, level_name: g.level_name, week: g.week, score: g.score })), habits: pr.habits.map((h) => ({ name: h.name, count: h.count, target: h.target, period: h.period, streak: h.streak, at_risk: h.at_risk })), recent: pr.recent.slice(0, 15).map((e) => ({ entry: e.id, kind: e.kind, title: e.title, points: e.points, status: e.status, at: e.at, why: e.detail?.reasons })) };
     })) };
   },
   async get_progress(env, uid) { return progress(env, uid); },
+  async save_goal(env, uid, { id, ...g }) { return { goal: await saveGoal(env, uid, id || null, g) }; },
+  async delete_goal(env, uid, { id }) { return deleteGoal(env, uid, id); },
   async save_habit(env, uid, { id, ...h }) { return { habit: await saveHabit(env, uid, id || null, h) }; },
   async delete_habit(env, uid, { id }) { return deleteHabit(env, uid, id); },
   async save_reward(env, uid, { id, ...r }) { return { reward: await saveReward(env, uid, id || null, r) }; },

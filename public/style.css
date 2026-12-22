@@ -416,6 +416,18 @@ dialog#sheet::backdrop { background: rgb(10 10 20 / .35); backdrop-filter: blur(
 .rcard.ready .bar i { background: var(--accent); }
 .sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sec-h h2 { margin: 0; }
+.gcard { display: flex; gap: 22px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.gc-lvl { flex: none; width: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--ink); align-self: flex-start; padding: 8px 0 10px; }
+.gc-lvl span { font: 500 9.5px var(--sans); text-transform: uppercase; letter-spacing: .14em; color: var(--ink-2); }
+.gc-lvl b { font: 400 48px/1 var(--serif); color: var(--accent); }
+.gc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.gc-body .hc-top b { font-size: 17px; font-weight: 650; }
+.gc-body .lname { font: 600 11px/1.6 var(--sans); padding: 0 7px; background: var(--hi); color: var(--ink); }
+.gwhy { margin: 0; font: italic 400 15px/1.35 var(--serif); color: var(--ink-2); }
+.gc-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); }
+.gc-meta b { color: var(--ink); font-weight: 650; }
+.gc-habits { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+@media (max-width: 760px) { .gcard { gap: 14px; } .gc-lvl { width: 58px; } .gc-lvl b { font-size: 38px; } }
 .hcard, .rcard { border-bottom: 1px solid var(--line); padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }
 .hcard.risk { border-left: 3px solid var(--warn); padding-left: 14px; }
 .hc-top, .hc-mid, .hc-bot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -582,6 +594,9 @@ details.edit[open] { flex-basis: 100%; }
 /* Tag pages: the tag's color as a solid band you can't miss, sections side by side */
 .page > .ph:has(> .swatch) { background: var(--c); color: #fff; border: 0; margin: -40px -48px 32px; padding: 64px 48px 22px; }
 .page > .ph:has(> .swatch) .swatch { display: none; }
+/* A subpage's breadcrumb sits in the band's top padding, so every page's band is the same height. */
+.page > .ph:has(> .swatch) { position: relative; }
+.page > .ph:has(> .swatch) .crumbs { position: absolute; top: 26px; left: 48px; margin: 0; }
 .page > .ph:has(> .swatch) h1 { font-size: 88px; color: #fff; }
 .page > .ph:has(> .swatch) .btn { color: #fff; border-color: rgba(255,255,255,.5); background: transparent; }
 .page > .ph:has(> .swatch) .btn:hover { background: rgba(255,255,255,.15); }
@@ -611,6 +626,7 @@ details.edit[open] { flex-basis: 100%; }
   .together .scard::before, .together .scard + .scard::before { left: 0; right: 0; }
   .together .scard:first-child .sbig { font-size: 88px; }
   .page > .ph:has(> .swatch) { margin: -24px -18px 24px; padding: 40px 18px 16px; }
+  .page > .ph:has(> .swatch) .crumbs { top: 12px; left: 18px; }
   .page > .ph:has(> .swatch) h1 { font-size: 56px; }
 }
 

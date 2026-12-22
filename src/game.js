@@ -87,6 +87,55 @@ export async function deleteReward(env, uid, id) {
   return { ok: true };
 }
 
+// ---------- goals ----------
+// A goal is a big aim (get an internship, lose weight) over some tags and/or a word in titles. Its score is every
+// ledger line that matches: points from tasks, and the stakes lost on habits under its tags. Level n -> n+1 takes 5n points.
+const rowGoal = (r) => ({ id: r.id, name: r.name, tags: J(r.tags, []), query: r.query || null, why: r.why || null, levels: J(r.levels, []), created_at: r.created_at });
+export async function listGoals(env, uid) {
+  return (await env.DB.prepare('SELECT * FROM goals WHERE user_id=? AND archived=0 ORDER BY created_at').bind(uid).all()).results.map(rowGoal);
+}
+export async function saveGoal(env, uid, id, x) {
+  const name = String(x.name || '').trim().slice(0, 60);
+  if (!name) throw db.httpError(400, 'A goal needs a name');
+  const list = (v) => (Array.isArray(v) ? v : String(v || '').split(','));
+  const tags = [...new Set(list(x.tags).map((t) => String(t).trim().replace(/^#/, '').toLowerCase()).filter(Boolean))].slice(0, 12);
+  const query = x.query ? String(x.query).trim().slice(0, 40) : null;
+  if (!tags.length && !query) throw db.httpError(400, 'A goal needs a tag (or a word to match in titles) so Life knows which work counts toward it');
+  const levels = list(x.levels).map((s) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+  const why = x.why ? String(x.why).trim().slice(0, 300) : null;
+  const gid = id || uid16();
+  if (id && !(await env.DB.prepare('SELECT 1 FROM goals WHERE user_id=? AND id=?').bind(uid, id).first())) throw db.httpError(404, 'No such goal');
+  await env.DB.prepare('INSERT INTO goals (id,user_id,name,tags,query,why,levels,created_at,archived) VALUES (?,?,?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET name=excluded.name, tags=excluded.tags, query=excluded.query, why=excluded.why, levels=excluded.levels WHERE goals.user_id=excluded.user_id')
+    .bind(gid, uid, name, JSON.stringify(tags), query, why, JSON.stringify(levels), db.now()).run();
+  return { id: gid, name, tags, query, why, levels };
+}
+export async function deleteGoal(env, uid, id) {
+  await env.DB.prepare('UPDATE goals SET archived=1 WHERE user_id=? AND id=?').bind(uid, id).run();
+  return { ok: true };
+}
+const underTags = (tags, list) => (list || []).some((t) => tags.some((g) => t === g || t.startsWith(g + '/')));
+const matchesGoal = (g, tags, title) => (g.tags.length && underTags(g.tags, tags)) || (g.query && String(title || '').toLowerCase().includes(g.query.toLowerCase()));
+export function levelOf(points, step = 5) {
+  let level = 1, need = step, acc = 0;
+  while (points >= acc + need) { acc += need; level++; need = step * level; }
+  return { level, progress: round(points - acc), needs: need };
+}
+function goalStanding(g, led, habits, today, ws) {
+  const hs = habits.filter((h) => (h.tag && g.tags.length && underTags(g.tags, [h.tag])) || (g.query && h.query && h.query.toLowerCase() === g.query.toLowerCase()));
+  const hid = new Set(hs.map((h) => h.id));
+  const mine = led.filter((e) => counts(e) && ((e.kind === 'done' && matchesGoal(g, e.tags, e.title)) || (e.kind === 'missed' && hid.has(e.habit_id))));
+  const sum = (xs) => round(xs.reduce((a, e) => a + e.points, 0));
+  const score = Math.max(0, sum(mine));
+  const L = levelOf(score);
+  // Named levels run out at the last name, which stays on; past it the next step is just "level n".
+  const name = (n) => g.levels[n - 1] || null;
+  return {
+    ...g, score, level: L.level, level_name: name(L.level) || g.levels.at(-1) || null, next_name: name(L.level + 1), level_progress: L.progress, level_needs: L.needs,
+    week: sum(mine.filter((e) => e.day >= ws)), today: sum(mine.filter((e) => e.day === today)), done: mine.filter((e) => e.kind === 'done' && e.points > 0).length,
+    habits: hs.map((h) => h.id), last: mine.filter((e) => e.kind === 'done').at(-1)?.day || null,
+  };
+}
+
 // ---------- the ledger ----------
 const rowEntry = (r) => ({ id: r.id, at: r.at, day: r.day, kind: r.kind, points: r.points, item_id: r.item_id, occ: r.occ, title: r.title, tags: J(r.tags, []), habit_id: r.habit_id, reward_id: r.reward_id, period: r.period, status: r.status, detail: J(r.detail), disputed_by: r.disputed_by });
 export async function ledgerOf(env, uid, { since } = {}) {
@@ -224,7 +273,7 @@ export async function progress(env, uid) {
   const c = await ctx(env, uid);
   const today = utcToLocal(Date.now(), c.tz).slice(0, 10);
   const ws = weekStartOf(today, c.wsd);
-  const [led, habits, rewards] = await Promise.all([ledgerOf(env, uid), listHabits(env, uid), listRewards(env, uid)]);
+  const [led, habits, rewards, goals] = await Promise.all([ledgerOf(env, uid), listHabits(env, uid), listRewards(env, uid), listGoals(env, uid)]);
   const ok = led.filter(counts);
   const earned = ok.filter((e) => e.kind !== 'reward');
   const sum = (xs) => round(xs.reduce((a, e) => a + e.points, 0));
@@ -246,7 +295,7 @@ export async function progress(env, uid) {
   return {
     today, week_start: ws, balance, lifetime, level, level_progress: round(lifetime - acc), level_needs: need,
     week: sum(earned.filter((e) => e.day >= ws)), today_points: sum(earned.filter((e) => e.day === today)),
-    habits: hs, rewards: rs, recent: led.slice(-40).reverse(),
+    habits: hs, rewards: rs, goals: goals.map((x) => goalStanding(x, led, hs, today, ws)), recent: led.slice(-40).reverse(),
     per_day: Array.from({ length: 14 }, (_, i) => { const d = addDay(today, i - 13); return { day: d, points: sum(earned.filter((e) => e.day === d)) }; }),
   };
 }
@@ -294,7 +343,8 @@ export async function nudges(env, uid) {
 // What a friend may see of your progress: private completions keep their points but lose their title.
 export function forFriend(p, privateTags) {
   const hidden = (e) => e.detail?.private || (e.tags || []).some((t) => privateTags.some((pt) => t === pt || t.startsWith(pt + '/')));
-  return { ...p, rewards: p.rewards.map(({ note, ...r }) => r), recent: p.recent.map((e) => (hidden(e) ? { ...e, title: 'Something private', tags: [], item_id: null } : e)) };
+  const privGoal = (x) => x.tags.length && !x.query && x.tags.every((t) => privateTags.some((pt) => t === pt || t.startsWith(pt + '/')));
+  return { ...p, goals: (p.goals || []).map(({ why, ...x }) => (privGoal(x) ? { ...x, name: 'A private goal', tags: [], levels: [], level_name: null, next_name: null } : x)), rewards: p.rewards.map(({ note, ...r }) => r), recent: p.recent.map((e) => (hidden(e) ? { ...e, title: 'Something private', tags: [], item_id: null } : e)) };
 }
 
 async function pushTo(env, uid, msg) {
@@ -304,7 +354,7 @@ async function pushTo(env, uid, msg) {
 }
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
-// /api/progress, /api/habits, /api/rewards, /api/friends/:id/dispute
+// /api/progress, /api/goals, /api/habits, /api/rewards, /api/friends/:id/dispute
 export async function handleGame(req, env, url, uid, res, id, sub, { friendIds, userName }) {
   const m = req.method;
   const body = async () => { try { return await req.json(); } catch { return {}; } };
@@ -314,6 +364,12 @@ export async function handleGame(req, env, url, uid, res, id, sub, { friendIds, 
     if (m === 'POST' && !id) return json(await saveHabit(env, uid, null, await body()), 201);
     if ((m === 'PUT' || m === 'PATCH') && id) return json(await saveHabit(env, uid, id, await body()));
     if (m === 'DELETE' && id) return json(await deleteHabit(env, uid, id));
+  }
+  if (res === 'goals') {
+    if (m === 'GET') return json(await listGoals(env, uid));
+    if (m === 'POST' && !id) return json(await saveGoal(env, uid, null, await body()), 201);
+    if ((m === 'PUT' || m === 'PATCH') && id) return json(await saveGoal(env, uid, id, await body()));
+    if (m === 'DELETE' && id) return json(await deleteGoal(env, uid, id));
   }
   if (res === 'rewards') {
     if (m === 'GET') return json(await listRewards(env, uid));

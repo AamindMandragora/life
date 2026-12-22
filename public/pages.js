@@ -187,7 +187,8 @@ export function tagSettings(top) {
   d.innerHTML = `<form class="sheet" id="tag-form"><div class="sh-top"><b>Page: ${esc(top)}</b><span class="grow"></span><button type="button" class="x big" data-close>×</button></div>
     <div class="frow"><label>Name</label><div class="fin"><input id="tg-label" value="${esc(cfg.label || '')}" placeholder="${esc(top)}"></div></div>
     <div class="frow"><label>Why</label><div class="fin"><textarea id="tg-why" rows="2" placeholder="Why are you doing this? e.g. So I graduate without an all-nighter.">${esc(cfg.why || '')}</textarea></div></div>
-    <div class="frow"><label>Color</label><div class="fin wrap">${PALETTE.map((c) => `<label class="sw"><input type="radio" name="tg-color" value="${c}" ${tagColor(top) === c ? 'checked' : ''}><span style="--c:${c}"></span></label>`).join('')}</div></div>
+    <div class="frow"><label>Color</label><div class="fin wrap">${PALETTE.map((c) => `<label class="sw"><input type="radio" name="tg-color" value="${c}" ${tagColor(top) === c ? 'checked' : ''}><span style="--c:${c}"></span></label>`).join('')}
+      <label class="picker" title="Any color"><input type="radio" name="tg-color" id="tg-custom" value="${esc(tagColor(top))}" ${PALETTE.includes(tagColor(top)) ? '' : 'checked'} hidden><input type="color" id="tg-pick" value="${esc(/^#[0-9a-f]{6}$/i.test(tagColor(top)) ? tagColor(top) : '#4f7cff')}"><span>Custom</span></label></div></div>
     <div class="frow"><label>Sharing</label><div class="fin"><label class="inline"><input type="checkbox" id="tg-private" ${cfg.private ? 'checked' : ''}> Private: friends can't see this page or its items</label></div></div>
     <div class="frow"><label>Order</label><div class="fin"><input type="number" id="tg-order" class="num" value="${esc(cfg.order ?? '')}" placeholder="50"></div></div>
     <div class="frow col"><label>Fields for items tagged ${esc(top)}</label><div id="tg-fields">${fields.map((f, i) => fieldRow(f, i, types)).join('')}</div><button type="button" class="btn sm ghost" id="tg-addf">+ Field</button></div>
@@ -195,6 +196,7 @@ export function tagSettings(top) {
     <div class="sh-foot"><span class="grow"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`;
   if (!d.open) d.showModal();
   d.onclick = (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); const rm = e.target.closest('[data-rmf]'); if (rm) rm.closest('.fdef').remove(); };
+  $('#tg-pick').oninput = (e) => { const r = $('#tg-custom'); r.value = e.target.value; r.checked = true; };
   $('#tg-addf').onclick = () => $('#tg-fields').insertAdjacentHTML('beforeend', fieldRow({ key: '', type: 'text' }, Date.now(), types));
   $('#tag-form').onsubmit = async (e) => {
     e.preventDefault();

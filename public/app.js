@@ -187,7 +187,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'share') shareDialog(b.dataset.kind, b.dataset.ref, b.dataset.label || 'this');
     else if (a === 'invite') await makeInvite();
     else if (['facc', 'fdrop', 'rmfriend'].includes(a)) await friendAction(a, b);
-    else if (['claim', 'rmhabit', 'rmreward', 'dispute', 'undispute'].includes(a)) await goalsAction(a, b);
+    else if (['claim', 'rmhabit', 'rmreward', 'rmgoal', 'dispute', 'undispute'].includes(a)) await goalsAction(a, b);
     else if (a === 'overlay') {
       const s = overlayOn();
       if (s.has(b.dataset.id)) s.delete(b.dataset.id); else { s.add(b.dataset.id); await loadFriend(b.dataset.id); }
@@ -198,7 +198,7 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); }
 });
 document.addEventListener('submit', async (e) => {
-  if (e.target.dataset.form === 'habit' || e.target.dataset.form === 'reward') { e.preventDefault(); await goalsSubmit(e.target).catch((err) => toast(err.message)); return; }
+  if (['habit', 'reward', 'goal'].includes(e.target.dataset.form)) { e.preventDefault(); await goalsSubmit(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'place') { e.preventDefault(); await savePlace(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'canvas') { e.preventDefault(); await saveCanvas(e.target).catch((err) => toast(err.message)); return; }
   if (e.target.dataset.form === 'sp-add') { e.preventDefault(); await addSpecial(e.target).catch((err) => toast(err.message)); return; }

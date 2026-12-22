@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS habits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, n
 CREATE TABLE IF NOT EXISTS rewards (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, cost REAL, habit_id TEXT, streak INTEGER, note TEXT, created_at TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, points REAL NOT NULL, item_id TEXT, occ TEXT, title TEXT, tags TEXT, habit_id TEXT, reward_id TEXT, period TEXT, status TEXT NOT NULL DEFAULT 'ok', detail TEXT, disputed_by TEXT);
 CREATE INDEX IF NOT EXISTS ledger_user_at ON ledger (user_id, at);
+-- Big goals (get an internship, lose weight): each covers some tags (and/or a title word) and has its own score and level from the ledger.
+CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', query TEXT, why TEXT, levels TEXT, created_at TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_missed_once ON ledger (user_id, habit_id, period) WHERE kind = 'missed';
 -- One-time codes: kind 'friend' (an invite link: makes an account or adds a friend) or 'link' (attach a Google login to an account).
 CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'friend', created_at TEXT NOT NULL, expires INTEGER NOT NULL, used_by TEXT);

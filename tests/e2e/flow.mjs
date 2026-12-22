@@ -105,19 +105,27 @@ await step('item page', async () => {
 await step('goals: add habit and reward, task points', async () => {
   await p.goto(BASE + '/#/goals');
   await p.waitForTimeout(600);
-  await p.click('.sec-h:has-text("Habits") details.add summary');
+  await p.click('.sec-h:has(h2:text-is("Habits")) details.add summary');
   const f = p.locator('form[data-form=habit]').first();
   await f.locator('[name=name]').fill('Gym test');
   await f.locator('[name=target]').fill('3');
   await f.locator('[name=tag]').selectOption('school');
   await f.locator('button').click();
   await p.waitForSelector('.hcard:has-text("Gym test")');
-  await p.click('.sec-h:has-text("Rewards") details.add summary');
+  await p.click('.sec-h:has(h2:text-is("Rewards")) details.add summary');
   const g = p.locator('form[data-form=reward]').first();
   await g.locator('[name=name]').fill('Boba test');
   await g.locator('[name=cost]').fill('5');
   await g.locator('button').click();
   await p.waitForSelector('.rcard:has-text("Boba test")');
+  await p.click('.sec-h:has(h2:text-is("Big goals")) details.add summary');
+  const q = p.locator('form[data-form=goal]').first();
+  await q.locator('[name=name]').fill('Pass school');
+  await q.locator('[name=tags]').fill('school');
+  await q.locator('[name=levels]').fill('Surviving, Coasting, Acing');
+  await q.locator('button').click();
+  await p.waitForSelector('.gcard:has-text("Pass school") .lname:has-text("Surviving")');
+  if (!(await p.locator('.gcard:has-text("Pass school") .gc-habits:has-text("Gym test")').count())) throw new Error('habit under the goal tag not listed on the goal');
   // the task editor has a points stepper; set 3 and check it saved
   await p.goto(BASE + '/#/db');
   await p.waitForTimeout(400);
