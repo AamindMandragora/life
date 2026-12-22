@@ -16,7 +16,18 @@ export function completions(items) {
 // Days in a row (ending today, or yesterday if nothing yet today) with at least one thing done.
 // The color someone picked for themselves (Settings), or a default by position (0 = you).
 export const PERSON_COLORS = ['#7047eb', '#e5534b', '#2da44e', '#bf8700', '#4f7cff', '#d4558a', '#1b9aaa', '#e16f24'];
-export const personColor = (i, p) => p?.color || (p?.me || (!p && i === 0) ? S.settings?.color : null) || PERSON_COLORS[i % 5];
+// Someone who never picked a color shows as the default purple, which is what they see on their own screen.
+// Only if purple is already taken here (by you or a friend's chosen color, or an earlier friend without one) do they get a color by position.
+export const personColor = (i, p) => {
+  const me = p?.me || (!p && i === 0);
+  const own = p?.color || (me ? S.settings?.color : null);
+  if (own) return own;
+  const def = PERSON_COLORS[0], same = (c) => String(c || '').toLowerCase() === def;
+  if (me) return def;
+  const fs = S.friends || [];
+  const taken = same(S.settings?.color || def) || fs.some((f) => same(f.color)) || fs.findIndex((f) => !f.color) !== fs.findIndex((f) => f.id === p?.id);
+  return taken ? PERSON_COLORS[i % PERSON_COLORS.length] : def;
+};
 
 function stats(p) {
   const t = today(), ws = weekStartOf(t, Number(S.settings.week_start ?? 0));
