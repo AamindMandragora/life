@@ -16,7 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: brew install xcodegen ldid
+        # Prebuilt downloads: Homebrew builds these from source on the Intel Macs, which takes ages and can fail.
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          ARCH=$(uname -m); [ "$ARCH" = x86_64 ] || ARCH=arm64
+          curl -fsSL -o "$RUNNER_TEMP/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$ARCH"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version && "$RUNNER_TEMP/bin/ldid" 2>&1 | head -1 || true
       - name: app icon
         run: sips -z 1024 1024 public/icons/icon-maskable.png --out ios/App/Assets.xcassets/AppIcon.appiconset/icon.png
       - name: project
