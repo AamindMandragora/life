@@ -2,7 +2,7 @@
 // ?tag=<path> adds that page's open tasks and coming events as "page".
 import * as db from './store.js';
 import { rangeRows, localNow } from './api.js';
-import { addDay, matches } from '../public/core.js';
+import { addDay, matches, liveItems, archivedBy } from '../public/core.js';
 import { progress, forFriend } from './game.js';
 import { friendIds, userName } from './social.js';
 
@@ -14,6 +14,7 @@ const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 
 export async function widgetData(env, uid, sp = {}) {
   const all = await db.loadAll(env, uid);
+  all.items = liveItems(all.items, all.tags);
   const now = await localNow(env, uid, all.settings);
   const today = now.slice(0, 10), hm = now.slice(11, 16);
   const cfg = all.tags || {};
@@ -81,7 +82,7 @@ export async function widgetData(env, uid, sp = {}) {
     rewards: p.rewards.map((r) => ({ name: r.name, cost: r.cost ?? null, can_claim: !!r.can_claim })),
     people: [me, ...friends].sort((a, b) => b.week - a.week),
     special: special.slice(0, 12),
-    pages: [...new Set(all.items.flatMap((x) => (x.tags || []).map(top)).concat(Object.keys(cfg).map(top)))].filter((t) => t !== 'places').sort().map((t) => ({ tag: t, label: tagLabel(t), color: tagColor(t) })),
+    pages: [...new Set(all.items.flatMap((x) => (x.tags || []).map(top)).concat(Object.keys(cfg).map(top)))].filter((t) => t !== 'places' && !archivedBy(cfg, t)).sort().map((t) => ({ tag: t, label: tagLabel(t), color: tagColor(t) })),
   };
   if (sp.tag) {
     const t = String(sp.tag).trim();

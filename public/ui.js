@@ -1,5 +1,5 @@
 // Shared app state and helpers.
-import { relIndex, anchor, isTimed, addDay, addMin, pad, tagTop, tagLeaf, hasTag, normTag, REL, describeRule, dayDiff } from '/core.js';
+import { relIndex, anchor, isTimed, addDay, addMin, pad, tagTop, tagLeaf, hasTag, normTag, REL, describeRule, dayDiff, liveItems, archivedBy } from '/core.js';
 
 export const S = { items: [], rels: [], tags: {}, views: [], widgets: [], settings: {}, user: null, R: relIndex([]), byId: new Map(), loaded: false };
 
@@ -167,6 +167,14 @@ export function allTags() {
   const set = new Set(Object.keys(S.tags));
   for (const x of S.items) for (const t of x.tags || []) { set.add(t); const parts = t.split('/'); for (let i = 1; i < parts.length; i++) set.add(parts.slice(0, i).join('/')); }
   return [...set].sort();
+}
+// Archived pages: live() is your items without them (or with, when you ask for an archived tag).
+export const live = (tag) => liveItems(S.items, S.tags, tag);
+export const isArchived = (t) => !!archivedBy(S.tags, t);
+export const liveTags = () => allTags().filter((t) => !isArchived(t));
+export async function archiveTag(path, on) {
+  const { archived, ...cfg } = tagCfg(path);
+  await saveTag(path, on ? { ...cfg, archived: true } : cfg);
 }
 export const topTags = () => [...new Set(allTags().map(tagTop))].sort((a, b) => (tagCfg(a).order ?? 50) - (tagCfg(b).order ?? 50) || a.localeCompare(b));
 export function fieldKeys(items = S.items) {

@@ -1,5 +1,5 @@
 // Today, tag pages, item pages, settings, sign-in.
-import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, applyAccent } from '/ui.js';
+import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, applyAccent, live, isArchived } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
 import { friendsPanel, PERSON_COLORS } from '/together.js';
@@ -68,12 +68,12 @@ export function whyOf(x) {
 }
 export function homePage(root) {
   const t = today();
-  const occs = occurrences([...S.items, ...(S.ext || []).filter((x) => !x._holiday)], t, addDay(t, 1));
+  const occs = occurrences([...live(), ...(S.ext || []).filter((x) => !x._holiday)], t, addDay(t, 1));
   const evs = occs.filter((o) => o.x.kind === 'event' && o.start.slice(0, 10) <= t);
   const tomorrow = occs.filter((o) => o.x.kind === 'event' && o.start.slice(0, 10) === addDay(t, 1));
   const dueToday = occs.filter((o) => o.x.kind === 'task' && o.start.slice(0, 10) === t);
-  const overdue = S.items.filter((x) => matches(x, { kind: 'task', due: 'overdue' }, t)).sort((a, b) => a.due.localeCompare(b.due));
-  const soon = S.items.filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due.slice(0, 10) > t && x.due.slice(0, 10) <= addDay(t, 7)).sort((a, b) => a.due.localeCompare(b.due));
+  const overdue = live().filter((x) => matches(x, { kind: 'task', due: 'overdue' }, t)).sort((a, b) => a.due.localeCompare(b.due));
+  const soon = live().filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due.slice(0, 10) > t && x.due.slice(0, 10) <= addDay(t, 7)).sort((a, b) => a.due.localeCompare(b.due));
   const now = nowLocal();
   const next = evs.find((o) => !o.allDay && o.end > now);
   const ws = widgetsFor('home');
@@ -108,9 +108,10 @@ export function tagPage(root, path) {
   const depth = top.split('/').length;
   const cfg = tagCfg(top);
   const t = today();
-  const mine = S.items.filter((x) => hasTag(x, top));
+  const mine = live(top).filter((x) => hasTag(x, top));
+  const away = isArchived(top);
   const childOf = (tg) => tg.split('/').slice(0, depth + 1).join('/');
-  const subs = [...new Set(mine.flatMap((x) => x.tags.filter((tg) => tg.startsWith(top + '/')).map(childOf)))].sort();
+  const subs = [...new Set(mine.flatMap((x) => x.tags.filter((tg) => tg.startsWith(top + '/')).map(childOf)))].filter((s) => away || !isArchived(s)).sort();
   const sectionOf = (x) => { const tg = x.tags.find((g) => g.startsWith(top + '/')); return tg ? childOf(tg) : top; };
   const section = (p, label) => {
     const xs = mine.filter((x) => sectionOf(x) === p);
@@ -135,7 +136,8 @@ export function tagPage(root, path) {
   root.innerHTML = `<div class="page">
     <div class="ph" style="--c:${tagColor(top)}"><span class="swatch" style="--c:${tagColor(top)}"></span><div class="ph-t">${crumbs.length ? `<nav class="crumbs">${crumbs.join('<span>/</span>')}</nav>` : ''}<h1>${esc(cfg.label || tagLabel(top))}</h1>
       ${cfg.why ? `<p class="pwhy">${esc(cfg.why)}</p>` : `<button class="pwhy add" data-act="tagcfg" data-tag="${esc(top)}">Why does this matter to you?</button>`}</div><span class="grow"></span>
-      <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="share" data-kind="tag" data-ref="${esc(top)}" data-label="${esc(cfg.label || tagLabel(top))}">Share</button><button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
+      <a class="btn sm ghost" href="#/db?tag=${encodeURIComponent(top)}">As table</a><button class="btn sm ghost" data-act="share" data-kind="tag" data-ref="${esc(top)}" data-label="${esc(cfg.label || tagLabel(top))}">Share</button>${away && !cfg.archived ? '' : `<button class="btn sm ghost" data-act="archive" data-tag="${esc(top)}" data-on="${away ? '' : '1'}">${away ? 'Unarchive' : 'Archive'}</button>`}<button class="btn sm ghost" data-act="tagcfg" data-tag="${esc(top)}">Page settings</button></div>
+    ${away ? '<p class="muted small away-note">Archived. Everything here is kept, but it stays off Today, the calendar, reminders and widgets.</p>' : ''}
     ${subs.length ? `<nav class="subnav">${subs.map((s) => `<a href="#sec-${esc(s)}" data-act="jump" data-sec="sec-${esc(s)}">${esc(tagLabel(s))}</a>`).join('')}</nav>` : ''}
     ${ws.length ? `<div class="widgets">${ws.map(widgetFrame).join('')}</div>` : ''}
     ${section(top, subs.length ? 'General' : 'Everything')}

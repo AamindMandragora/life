@@ -56,6 +56,16 @@ export function normTag(t) {
 export const tagTop = (t) => t.split('/')[0];
 export const tagLeaf = (t) => t.split('/').at(-1);
 export const hasTag = (x, path) => (x.tags || []).some((t) => t === path || t.startsWith(path + '/'));
+// Archived pages (tag config {archived: true}) keep their items but drop out of the everyday screens.
+// The archived tag covering this one: itself or a parent page.
+export const archivedBy = (tags, path) => { const p = String(path || '').split('/'); for (let i = 1; i <= p.length; i++) { const t = p.slice(0, i).join('/'); if (tags?.[t]?.archived) return t; } return null; };
+// Items not on an archived page. Asking for an archived tag itself (tag, or a comma list) still shows its items.
+export function liveItems(items, tags, tag = null) {
+  const arch = Object.keys(tags || {}).filter((t) => tags[t]?.archived);
+  if (!arch.length) return items;
+  const asked = (Array.isArray(tag) ? tag : String(tag || '').split(',')).map(normTag).filter((t) => t && archivedBy(tags, t));
+  return items.filter((x) => !arch.some((t) => hasTag(x, t)) || asked.some((t) => hasTag(x, t)));
+}
 
 // ---------- recurrence (RFC 5545 subset: FREQ, INTERVAL, BYDAY, BYMONTHDAY, UNTIL, COUNT) ----------
 export function parseRule(s) {

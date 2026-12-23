@@ -690,6 +690,9 @@ body.sidehidden .sideshow { display: inline-grid; }
 .caret.none::before { display: none; }
 .tree .tnode[style*="--d:1"] .swatch, .tree .tnode[style*="--d:2"] .swatch, .tree .tnode[style*="--d:3"] .swatch { width: 6px; height: 6px; }
 .side-nav .muted.small { margin-left: auto; }
+.tree .tnode.arch { --d: 0; display: flex; align-items: center; width: 100%; border: 0; background: none; cursor: pointer; font: 500 14px/1.5 var(--sans); color: var(--ink-3); text-align: left; }
+.tree .tnode.arch:hover { color: var(--ink); }
+.away-note { margin: 0 0 20px; }
 
 /* ---------- Pages: breadcrumbs, the why, sharing ---------- */
 .ph-t { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -702,7 +705,7 @@ button.pwhy.add { border: 0; background: none; color: inherit; padding: 0; curso
 button.pwhy.add:hover { opacity: 1; text-decoration: underline; text-underline-offset: 4px; }
 .tsec-h h2 a { color: inherit; text-decoration: none; } .tsec-h h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .shared-note { position: sticky; top: 0; z-index: 6; background: var(--hi); color: var(--hi-ink); padding: 8px 48px; font-size: 13px; }
-.shared-body .btn[data-act=new], .shared-body [data-act=tagcfg], .shared-body [data-act=share], .shared-body .pwhy.add { display: none; }
+.shared-body .btn[data-act=new], .shared-body [data-act=tagcfg], .shared-body [data-act=share], .shared-body [data-act=archive], .shared-body .pwhy.add { display: none; }
 .shared-body .cb { pointer-events: none; }
 .shared-body .ph a.btn, .shared-body [data-vact=save], .shared-body [data-vact=new], .shared-body [data-vact=addto], .shared-body [data-vact=rename], .shared-body [data-vact=delete] { display: none; } /* "As table" would open your own items */
 .shared-body .tsec-h h2 a, .shared-body .crumbs a { pointer-events: none; }

@@ -1,5 +1,5 @@
 // Goals: points, level, big goals (each with its own score and level), habits (targets per day/week with streaks), rewards, and the points log.
-import { S, $, esc, toast, api, allTags, fmtDay, icon } from '/ui.js';
+import { S, $, esc, toast, api, liveTags, fmtDay, icon } from '/ui.js';
 
 export const WHY = { unplanned: 'not planned ahead', late: 'late: half', early: 'early: +50%', extra: 'extra work: +50%' };
 const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
@@ -29,7 +29,7 @@ export async function goalsPage(root) {
   root.innerHTML = '<div class="page"><p class="muted">Loading…</p></div>';
   const p = await api('progress');
   S.progress = p;
-  const tags = [...new Set(allTags())].sort();
+  const tags = [...new Set(liveTags())].sort();
   const tagOpts = (sel) => `<option value="">Any tag</option>${tags.map((t) => `<option ${sel === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
   const habitForm = (h = {}) => `<form class="gform" data-form="habit" data-id="${h.id || ''}">
     <input name="name" placeholder="Name, e.g. Gym" value="${esc(h.name || '')}" required>

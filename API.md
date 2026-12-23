@@ -56,7 +56,7 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | GET / POST | `/rels` (`?item=id`) | POST `{from, to, type, occ?}` |
 | DELETE | `/rels/:id` | |
 | GET | `/tags` | with counts and config |
-| PUT | `/tags/:path` | `{label, color, order, fields: [{key, label, type: text|number|date|select|check|url, options}]}` |
+| PUT | `/tags/:path` | `{label, color, order, private, archived, fields: [{key, label, type: text|number|date|select|check|url, options}]}` |
 | POST | `/tags/rename` | `{from, to}`, nested tags move too |
 | DELETE | `/tags/:path` | untags everything (items stay) |
 | GET / POST | `/views` | saved views `{name, config: {layout: table|list|board, kind[], tag, q, show_done, sort, group, columns[]}}` |
@@ -68,6 +68,8 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | PATCH | `/tokens/:id` | `{label}`: rename it |
 | DELETE | `/tokens/:id` | |
 | GET | `/export` · POST `/import` | backup and restore |
+
+A tag with `archived: true` is put away: its items (even if they have other tags too), and everything nested under it, are left out of `/day`, `/range`, `/widget`, reminders, the calendar feed and what friends see. `/range?tag=` with the archived tag itself still lists them, `/items` still finds them, and nothing is deleted.
 
 ## Sharing
 

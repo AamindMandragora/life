@@ -64,6 +64,7 @@ const HELP = `life: CLI for Life (${cfg.url})
   life rm <id>
   life rel <from> <type> <to[@YYYY-MM-DD]>    before | during | after | requires | with | for
   life tags
+  life archive <tag> | unarchive <tag>        put a page and its items away, or bring it back
   life json <METHOD> <path> [json]            raw API call
 
 dates: YYYY-MM-DD, "YYYY-MM-DD HH:MM", today, tomorrow, +3, "+1 09:00"
@@ -118,7 +119,15 @@ try {
     case 'skip': console.log(fmt(await api(`items/${pos[0]}`, 'PATCH', { occ: { [pos[1]]: { skip: true } } }))); break;
     case 'rm': console.log('deleted', (await api(`items/${pos[0]}`, 'DELETE')).title); break;
     case 'rel': { const [from, type, to] = pos; const r = await api('rels', 'POST', { from, to, type }); console.log('related', short(r.from_id), r.type, short(r.to_id), r.to_occ || ''); break; }
-    case 'tags': for (const [t, v] of Object.entries(await api('tags')).sort()) console.log(`${String(v.count || 0).padStart(4)}  #${t}`); break;
+    case 'tags': for (const [t, v] of Object.entries(await api('tags')).sort()) console.log(`${String(v.count || 0).padStart(4)}  #${t}${v.archived ? '  (archived)' : ''}`); break;
+    case 'archive': case 'unarchive': {
+      const tag = pos.join(' ').replace(/^#/, ''), all = await api('tags');
+      if (!all[tag]) throw new Error(`no such tag: ${tag}`);
+      const { count, archived, ...cfg } = all[tag];
+      await api('tags/' + tag.split('/').map(encodeURIComponent).join('/'), 'PUT', cmd === 'archive' ? { ...cfg, archived: true } : cfg);
+      console.log(`${cmd}d #${tag}`);
+      break;
+    }
     case 'json': console.log(JSON.stringify(await api(pos[1].replace(/^\/?(api\/)?/, ''), pos[0].toUpperCase(), pos[2] ? JSON.parse(pos[2]) : undefined), null, 2)); break;
     default: console.log(HELP);
   }

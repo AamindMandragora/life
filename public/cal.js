@@ -1,5 +1,5 @@
 // Month, week and day calendars. Events by their span, tasks on their due day.
-import { S, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, relsIn, isTimed, addMin, addDay, pad } from '/ui.js';
+import { S, live, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, relsIn, isTimed, addMin, addDay, pad } from '/ui.js';
 import { occurrences, weekStartOf, minutesBetween, dayDiff, matches } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { overlayItems, foreignSheet, personColor } from '/together.js';
@@ -39,7 +39,7 @@ export function calTitle(mode, date) {
   return `${a.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${b.toLocaleDateString(undefined, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${b.getFullYear()}`;
 }
 
-const visible = (filter) => [...S.items.filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info'), ...(filter ? [] : (S.ext || []).filter((x) => !x._holiday))];
+const visible = (filter) => [...live(filter).filter((x) => x.kind !== 'info' && (!filter || matches(x, { tag: filter })) && !(S.settings.hide_done && x.kind === 'task' && x.done_at)), ...overlayItems().filter((x) => x.kind !== 'info'), ...(filter ? [] : (S.ext || []).filter((x) => !x._holiday))];
 // Occurrences that touch day d.
 const onDay = (occs, d) => occs.filter((o) => o.start.slice(0, 10) <= d && (o.end ? (isTimed(o.end) ? addMin(o.end, -1) : o.end).slice(0, 10) >= d || o.start.slice(0, 10) === d : o.start.slice(0, 10) === d));
 
@@ -140,8 +140,8 @@ export function gridHtml(days, filter) {
 
 export function dayAside(d) {
   const t = today();
-  const due = S.items.filter((x) => x.kind === 'task' && !x.rrule && x.due && x.due.slice(0, 10) === d);
-  const overdue = d === t ? S.items.filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due && x.due.slice(0, 10) < t).sort((a, b) => a.due.localeCompare(b.due)) : [];
+  const due = live().filter((x) => x.kind === 'task' && !x.rrule && x.due && x.due.slice(0, 10) === d);
+  const overdue = d === t ? live().filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due && x.due.slice(0, 10) < t).sort((a, b) => a.due.localeCompare(b.due)) : [];
   const row = (x) => `<div class="trow ${x.done_at ? 'done' : ''}" data-ref="${x.id}"><button class="cb ${x.done_at ? 'on' : ''}" data-act="done" data-ref="${x.id}"></button><span class="dot" style="--c:${itemColor(x)}"></span><span class="grow">${esc(x.title)}</span><span class="muted small">${x.due.slice(0, 10) !== d ? esc(fmtDay(x.due.slice(0, 10))) : isTimed(x.due) ? fmtTime(x.due.slice(11)) : ''}</span></div>`;
   return `<aside class="dayside">
     ${overdue.length ? `<h3>Overdue</h3>${overdue.map(row).join('')}` : ''}

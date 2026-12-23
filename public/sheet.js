@@ -1,5 +1,5 @@
 // The one editor for every item: required fields first, everything else on request.
-import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, allTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag } from '/ui.js';
+import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, liveTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag } from '/ui.js';
 import { parseRule, ruleString, describeRule, minutesBetween, occurrences, DOW } from '/core.js';
 
 const dlg = () => $('#sheet');
@@ -99,7 +99,7 @@ function render() {
 }
 
 function tagsHtml() {
-  const opts = allTags().map((t) => `<option value="${esc(t)}">`).join('');
+  const opts = liveTags().map((t) => `<option value="${esc(t)}">`).join('');
   return `<div class="frow"><label>Tags</label><div class="fin wrap">${st.v.tags.map((t) => `<span class="tag" style="--c:${tagColor(t)}">${esc(t)}<button type="button" class="x" data-s="untag" data-t="${esc(t)}">×</button></span>`).join('')}
     <input id="f-tag" list="f-tags" placeholder="Add tag (school/CS 374)" class="tagin"><datalist id="f-tags">${opts}</datalist></div></div>`;
 }

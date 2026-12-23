@@ -3,7 +3,7 @@
 import * as db from './store.js';
 import { dayView, rangeRows, itemDetail, localNow } from './api.js';
 import { friendsOf, requestsOf, requestFriend, acceptFriend, dropRequest, unfriend, resolveFriend, shareable, handleOf, ensureHandle, userName } from './social.js';
-import { REL, addDay, splitRef } from '../public/core.js';
+import { REL, addDay, splitRef, liveItems } from '../public/core.js';
 import { forFriend, progress, saveGoal, deleteGoal, saveHabit, deleteHabit, saveReward, deleteReward, claimReward, dispute } from './game.js';
 
 const PROTOCOL = '2025-06-18';
@@ -47,7 +47,7 @@ const TOOLS = [
   ['link_items', 'Link items', W, `Link two items, from -> to. Types: ${Object.entries(REL).map(([k, v]) => `${k} (${v.from} -> ${v.to})`).join(', ')}. occurrence targets one occurrence of a repeating "to".`, O({ from: str(), to: str(), type: str(Object.keys(REL).join(' | ')), occurrence: DAY }, ['from', 'to', 'type'])],
   ['unlink_items', 'Unlink items', D, 'Remove a link by its id (get_item lists them).', O({ link_id: str() }, ['link_id'])],
   ['list_tags', 'List tags', RO, 'Every tag with its item count and page settings.', O({})],
-  ['configure_tag', 'Configure tag', W, 'Set a tag page\'s settings: label, color (#hex), order, private (hide from friends), fields (typed properties items under it get: [{key, label, type: text|number|date|select|check|url, options}]).', O({ tag: str(), label: str(), color: str(), order: { type: 'number' }, private: { type: 'boolean' }, fields: { type: 'array', items: { type: 'object' } } }, ['tag'])],
+  ['configure_tag', 'Configure tag', W, 'Set a tag page\'s settings: label, color (#hex), order, private (hide from friends), archived (true puts the page away: its items leave the schedule, reminders and widgets but are kept; false brings it back), fields (typed properties items under it get: [{key, label, type: text|number|date|select|check|url, options}]).', O({ tag: str(), label: str(), color: str(), order: { type: 'number' }, private: { type: 'boolean' }, archived: { type: 'boolean' }, fields: { type: 'array', items: { type: 'object' } } }, ['tag'])],
   ['list_friends', 'List friends', RO, 'Your @handle, your friends, and friend requests waiting on you or on them.', O({})],
   ['add_friend', 'Add friend', W, 'Send a friend request to an @handle (or accept theirs if they already asked).', O({ handle: str() }, ['handle'])],
   ['answer_friend_request', 'Answer friend request', W, 'Accept or decline a request someone sent you (or cancel one you sent).', O({ friend: str('id or @handle'), accept: { type: 'boolean' } }, ['friend', 'accept'])],
@@ -82,9 +82,10 @@ const handlers = {
     return { date: d.date, now: d.now, events: d.events.map((e) => ({ ...row(e), before: e.before, during: e.during, after: e.after })), due: d.due.map(row), overdue: d.overdue };
   },
   async get_schedule(env, uid, a) {
-    let items, who = 'you';
-    if (a.friend) { const f = await resolveFriend(env, uid, a.friend); items = shareable(await db.loadAll(env, f)).items; who = await userName(env, f); }
-    else items = (await db.loadAll(env, uid)).items;
+    let all, who = 'you';
+    if (a.friend) { const f = await resolveFriend(env, uid, a.friend); all = shareable(await db.loadAll(env, f)); who = await userName(env, f); }
+    else all = await db.loadAll(env, uid);
+    const items = liveItems(all.items, all.tags, a.tag);
     const rows = rangeRows(items, a.from, a.to || addDay(a.from, 6), a).map(row);
     return { who, from: a.from, to: a.to || addDay(a.from, 6), count: rows.length, items: rows };
   },

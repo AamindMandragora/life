@@ -7,7 +7,7 @@
 //   life.relate(from, to, type) / life.open(id) / life.setting(key) / life.save(key, value)
 //   life.together()               you and each friend: [{id, name, me, items}] (for competitive widgets)
 //   life.on('change', fn)         re-run when data changes
-import { S, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDone, addRel, loadAll, today, saveSetting } from '/ui.js';
+import { S, live, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDone, addRel, loadAll, today, saveSetting } from '/ui.js';
 import { matches, occurrences } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { GALLERY } from '/gallery.js';
@@ -54,8 +54,8 @@ draw();
 const frames = new Map(); // window -> widget id
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const METHODS = {
-  items: (f = {}) => plain(S.items.filter((x) => matches(x, f, today()))),
-  range: (from, to, f = {}) => occurrences(S.items.filter((x) => x.kind !== 'info' && matches(x, { kind: f.kind, tag: f.tag, q: f.q })), from, to || from)
+  items: (f = {}) => plain(live(f.tag).filter((x) => matches(x, f, today()))),
+  range: (from, to, f = {}) => occurrences(live(f.tag).filter((x) => x.kind !== 'info' && matches(x, { kind: f.kind, tag: f.tag, q: f.q })), from, to || from)
     .map((o) => ({ ref: o.ref, id: o.x.id, occ: o.key, kind: o.x.kind, title: o.x.title, start: o.x.kind === 'event' ? o.start : null, end: o.end, due: o.x.kind === 'task' ? o.start : null, all_day: o.allDay, done: o.done, tags: o.x.tags, fields: o.x.fields })),
   today: () => today(),
   get: (id) => plain(S.byId.get(id) || null),

@@ -1,5 +1,5 @@
 // ICS feed of a user's events and timed tasks (subscribe from Google / Apple Calendar).
-import { isTimed, addDay, addMin } from '../public/core.js';
+import { liveItems, isTimed, addDay, addMin } from '../public/core.js';
 
 const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 function fold(line) {
@@ -21,7 +21,7 @@ export function buildFeed(all) {
     if (x.fields?.location) L.push(fold(`LOCATION:${esc(x.fields.location)}`));
     L.push(...extra, 'END:VEVENT');
   };
-  for (const x of all.items) {
+  for (const x of liveItems(all.items, all.tags)) {
     let start, end;
     if (x.kind === 'event') { start = x.start; end = isTimed(x.end) ? x.end : addDay(x.end, 1); }
     else if (x.kind === 'task' && x.due && isTimed(x.due) && !x.done_at) { start = x.due; end = addMin(x.due, 15); }

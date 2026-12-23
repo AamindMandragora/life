@@ -2,7 +2,7 @@
 import * as db from './store.js';
 import { progress, forFriend } from './game.js';
 import { makeToken, OWNER } from './auth.js';
-import { hasTag, normTag } from '../public/core.js';
+import { hasTag, normTag, liveItems } from '../public/core.js';
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
 const code = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -43,10 +43,10 @@ export async function readInvite(env, c, kind) {
 }
 export const useInvite = (env, c, by) => env.DB.prepare('UPDATE invites SET used_by=? WHERE code=?').bind(by, c).run();
 
-// What a friend may see: everything except items under a private tag or marked fields.private.
+// What a friend may see: everything except items under a private or archived tag, or marked fields.private.
 export function shareable(all) {
   const priv = Object.entries(all.tags).filter(([, c]) => c?.private).map(([p]) => p);
-  const items = all.items.filter((x) => !x.fields?.private && !priv.some((p) => hasTag(x, p)));
+  const items = liveItems(all.items, all.tags).filter((x) => !x.fields?.private && !priv.some((p) => hasTag(x, p)));
   const ids = new Set(items.map((x) => x.id));
   return { items, rels: all.rels.filter((r) => ids.has(r.from_id) && ids.has(r.to_id)), tags: Object.fromEntries(Object.entries(all.tags).filter(([p]) => !priv.some((q) => p === q || p.startsWith(q + '/')))) };
 }

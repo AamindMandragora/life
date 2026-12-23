@@ -1,5 +1,5 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
+import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, liveTags, isArchived, archiveTag, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
 import { loadCals, linkedCals, pushedCals, calAction, addCal, editCal } from '/extcal.js';
 import { addSpecial, spAction, specialsChanged } from '/special.js';
 import { schoolAction, saveCanvas } from '/school.js';
@@ -47,9 +47,9 @@ function parseRoute() {
 function nav() {
   const r = route;
   const on = (cond) => (cond ? 'on' : '');
-  const tags = topTags();
+  const tags = topTags().filter((t) => !isArchived(t));
   // Pages as a tree: every tag path, nested under its parent. Open branches are remembered; the current page's branch is always open.
-  const every = allTags();
+  const every = liveTags();
   const kids = (p) => every.filter((t) => t.startsWith(p + '/') && !t.slice(p.length + 1).includes('/')).sort((x, y) => (tagCfg(x).order ?? 50) - (tagCfg(y).order ?? 50) || x.localeCompare(y));
   const openSet = treeOpen();
   const node = (t, d) => {
@@ -57,6 +57,7 @@ function nav() {
     const open = ch.length && (openSet.has(t) || inside);
     return `<a class="tnode ${on(here)}" href="#/t/${t.split('/').map(encodeURIComponent).join('/')}" style="--d:${d}">${ch.length ? `<button class="caret ${open ? 'open' : ''}" data-act="tcaret" data-t="${esc(t)}" aria-label="${open ? 'Collapse' : 'Expand'}" aria-expanded="${!!open}"></button>` : '<span class="caret none"></span>'}<span class="swatch" style="--c:${tagColor(t)}"></span><span class="tl">${esc(tagLabel(t))}</span></a>${open ? ch.map((c) => node(c, d + 1)).join('') : ''}`;
   };
+  const away = allTags().filter((t) => tagCfg(t).archived), archOpen = away.length && (openSet.has(':archived') || (r.name === 'tag' && isArchived(r.tag)));
   const shared = S.shares?.in || [];
   $('#side').innerHTML = `
     <div class="side-top"><a class="brand" href="#/">Life</a><button class="btn primary sm newbtn" data-act="new" title="New (n)">${icon('plus', 14)} New</button><button class="x sidehide" data-act="sidehide" title="Hide sidebar ([)" aria-label="Hide sidebar">${icon('sidebar', 16)}</button></div>
@@ -69,6 +70,7 @@ function nav() {
     </nav>
     <div class="side-h"><span>Pages</span><button class="x" data-act="newpage" title="New page">+</button></div>
     <nav class="side-nav tree">${tags.filter((t) => t !== 'places').map((t) => node(t, 0)).join('') || '<span class="muted small pad-x">Tag something to make a page.</span>'}</nav>
+    ${away.length ? `<nav class="side-nav tree"><button class="tnode arch" data-act="archfold" aria-expanded="${archOpen}"><span class="caret ${archOpen ? 'open' : ''}"></span>Archived<span class="muted small">${away.length}</span></button>${archOpen ? away.map((t) => `<a class="tnode ${on(r.name === 'tag' && r.tag === t)}" href="#/t/${t.split('/').map(encodeURIComponent).join('/')}" style="--d:1" title="${esc(t)}"><span class="caret none"></span><span class="swatch" style="--c:${tagColor(t)}"></span><span class="tl">${esc(tagLabel(t))}</span></a>`).join('') : ''}</nav>` : ''}
     ${shared.length ? `<div class="side-h"><span>Shared with you</span></div><nav class="side-nav">${shared.map((s) => `<a class="${on(r.name === 'shared' && r.id === s.id)}" href="#/s/${s.id}"><span class="pdot" style="--pc:${personColor(1 + (S.friends || []).findIndex((f) => f.id === s.owner.id), S.friends?.find((f) => f.id === s.owner.id))}"></span><span class="tl">${esc(s.name)}</span><span class="muted small">${esc(s.owner.name.split(' ')[0])}</span></a>`).join('')}</nav>` : ''}
     <div class="side-h"><span>Views</span></div><nav class="side-nav"><a class="${on(r.name === 'places')}" href="#/places">${icon('pin', 14)}Places</a>${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>
     <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
@@ -89,7 +91,7 @@ function calPage(root) {
       <a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, -1)}" aria-label="Previous">‹</a><a class="btn sm ghost icon" href="#/cal/${mode}/${calStep(mode, date, 1)}" aria-label="Next">›</a>
       <h1 class="caltitle">${esc(calTitle(mode, date))}</h1><span class="grow"></span>
       ${(S.friends || []).map((f, i) => `<button class="chip ${overlayOn().has(f.id) ? 'on' : ''}" data-act="overlay" data-id="${f.id}" title="Show ${esc(f.name)}'s calendar" style="--pc:${personColor(i + 1, f)}"><span class="pdot"></span> ${esc(f.name)}</button>`).join('')}
-      <select id="cal-tag" aria-label="Show"><option value="">Everything</option>${topTags().map((t) => `<option ${filter === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <select id="cal-tag" aria-label="Show"><option value="">Everything</option>${topTags().filter((t) => !isArchived(t)).map((t) => `<option ${filter === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div class="seg small">${['month', 'week', 'day'].map((m) => `<a class="${m === mode ? 'on' : ''}" href="#/cal/${m}/${date}">${m[0].toUpperCase() + m.slice(1)}</a>`).join('')}</div>
     </div>${body}</div>`;
   $('#cal-tag').onchange = (e) => { localStorage.setItem('life-cal-tag', e.target.value); render(); };
@@ -168,6 +170,13 @@ document.addEventListener('click', async (e) => {
       openSheet({ kind: d.kind || (route.name === 'cal' ? 'event' : 'task'), prefill, rels });
     }
     else if (a === 'tagcfg') tagSettings(b.dataset.tag);
+    else if (a === 'archive') {
+      const t = b.dataset.tag, on = !!b.dataset.on;
+      const flip = async (v) => { try { await archiveTag(t, v); } catch (err) { toast(err.message); } window.dispatchEvent(new Event('life:changed')); };
+      await flip(on);
+      if (isArchived(t) === on) toast(on ? `${tagLabel(t)} archived` : `${tagLabel(t)} is back`, { label: 'Undo', run: () => flip(!on) });
+    }
+    else if (a === 'archfold') { const s = treeOpen(); s.has(':archived') ? s.delete(':archived') : s.add(':archived'); localStorage.setItem('life-tree', JSON.stringify([...s])); nav(); }
     else if (a === 'newpage') {
       const name = prompt('New page (a tag), e.g. school or gym:');
       if (!name?.trim()) return;

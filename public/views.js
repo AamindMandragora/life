@@ -1,5 +1,5 @@
 // Database-style views over items: table, list or board, with filters, grouping, sorting and saved views.
-import { S, $, esc, toast, api, patchItem, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, tagTop, icon } from '/ui.js';
+import { S, live, $, esc, toast, api, patchItem, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, tagTop, icon } from '/ui.js';
 import { matches, sortValue, anchor, occurrences, weekStartOf } from '/core.js';
 import { openSheet } from '/sheet.js';
 
@@ -10,7 +10,8 @@ const COLS = { kind: 'Kind', date: 'When', tags: 'Tags', repeat: 'Repeats', body
 
 export function viewItems(cfg) {
   const f = { kind: cfg.kind?.length ? cfg.kind : null, tag: cfg.tag || null, q: cfg.q || null };
-  let xs = S.items.filter((x) => matches(x, f, today()));
+  // Archived items show when you search, or filter on their page.
+  let xs = (cfg.q ? S.items : live(cfg.tag)).filter((x) => matches(x, f, today()));
   if (!cfg.show_done) xs = xs.filter((x) => !(x.kind === 'task' && x.done_at && !x.rrule) && !(x.kind === 'event' && !x.rrule && (x.end || x.start).slice(0, 10) < addDay(today(), -1) && cfg.layout !== 'table'));
   const s = cfg.sort || 'date', desc = s.startsWith('-'), key = desc ? s.slice(1) : s;
   // Repeating items sort by their next occurrence.

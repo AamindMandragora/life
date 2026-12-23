@@ -51,11 +51,12 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | DELETE | `/items/:id` | also removes its relations |
 | POST | `/items/:id/done` | `{undo?, on?}`; for a repeating item use `on` or `:id` = `id@YYYY-MM-DD` |
 | GET | `/range?from=&to=&kind=&tag=` | every event occurrence and task due in the window, repeating items expanded: `{ref, id, occ, kind, title, start, end, due, all_day, done, repeats, tags, fields}` |
+| GET | `/widget?tag=` | everything the phone widgets show in one reply: points, todo, events (two weeks), month counts, goals, habits, rewards, people (scoreboard), special days, pages; `tag` adds that page as `page` |
 | GET | `/day/:date?` | events (with tasks before / during / after each), due, overdue |
 | GET / POST | `/rels` (`?item=id`) | POST `{from, to, type, occ?}` |
 | DELETE | `/rels/:id` | |
 | GET | `/tags` | with counts and config |
-| PUT | `/tags/:path` | `{label, color, order, fields: [{key, label, type: text|number|date|select|check|url, options}]}` |
+| PUT | `/tags/:path` | `{label, color, order, private, archived, fields: [{key, label, type: text|number|date|select|check|url, options}]}` |
 | POST | `/tags/rename` | `{from, to}`, nested tags move too |
 | DELETE | `/tags/:path` | untags everything (items stay) |
 | GET / POST | `/views` | saved views `{name, config: {layout: table|list|board, kind[], tag, q, show_done, sort, group, columns[]}}` |
@@ -67,6 +68,8 @@ Custom lowercase words are allowed between anything. `to_occ` (or `to: "id@YYYY-
 | PATCH | `/tokens/:id` | `{label}`: rename it |
 | DELETE | `/tokens/:id` | |
 | GET | `/export` · POST `/import` | backup and restore |
+
+A tag with `archived: true` is put away: its items (even if they have other tags too), and everything nested under it, are left out of `/day`, `/range`, `/widget`, reminders, the calendar feed and what friends see. `/range?tag=` with the archived tag itself still lists them, `/items` still finds them, and nothing is deleted.
 
 ## Sharing
 

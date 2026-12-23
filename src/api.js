@@ -2,7 +2,7 @@
 import * as db from './store.js';
 import { upsert, syncCanvas } from './school.js';
 import { transit } from './transit.js';
-import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS } from '../public/core.js';
+import { occurrences, utcToLocal, addDay, matches, relIndex, REL, KINDS, liveItems } from '../public/core.js';
 import { makeToken } from './auth.js';
 import { handleSocial, userName, ensureHandle, friendsOf, requestsOf, friendIds, loginsOf, sharesOf } from './social.js';
 import { handleGame } from './game.js';
@@ -30,13 +30,14 @@ export function rangeRows(items, from, to, f = {}) {
 export function dayView(all, day, nowL) {
   const R = relIndex(all.rels);
   const byId = new Map(all.items.map((x) => [x.id, x]));
-  const rows = rangeRows(all.items, day, day);
+  const items = liveItems(all.items, all.tags);
+  const rows = rangeRows(items, day, day);
   const hang = (r, type) => R.in(r.id, type, r.occ ?? undefined).map((l) => byId.get(l.from_id)).filter(Boolean).map((t) => ({ id: t.id, title: t.title, done: !!t.done_at }));
   return {
     date: day, now: nowL,
     events: rows.filter((r) => r.kind === 'event').map((r) => ({ ...r, before: hang(r, 'before'), during: hang(r, 'during'), after: hang(r, 'after') })),
     due: rows.filter((r) => r.kind === 'task'),
-    overdue: all.items.filter((x) => matches(x, { kind: 'task', due: 'overdue' }, day)).map((x) => ({ id: x.id, title: x.title, due: x.due, tags: x.tags })),
+    overdue: items.filter((x) => matches(x, { kind: 'task', due: 'overdue' }, day)).map((x) => ({ id: x.id, title: x.title, due: x.due, tags: x.tags })),
   };
 }
 
@@ -102,8 +103,8 @@ export async function handleApi(req, env, url, uid) {
   if (res === 'range' && m === 'GET') {
     const nowL = await localNow(env, uid);
     const from = sp.from || nowL.slice(0, 10), to = sp.to || addDay(from, 6);
-    const { items } = await db.loadAll(env, uid);
-    return json(rangeRows(items, from, to, sp));
+    const { items, tags } = await db.loadAll(env, uid);
+    return json(rangeRows(liveItems(items, tags, sp.tag), from, to, sp));
   }
   if ((res === 'day' || res === 'today') && m === 'GET') {
     const all = await db.loadAll(env, uid);
