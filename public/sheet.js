@@ -62,9 +62,13 @@ function render() {
   // A task scheduled into a work block is due when the block ends; its own date is kept as the deadline.
   const blocks = x && k === 'task' ? relsOut(x.id, 'during').map((r) => S.byId.get(r.to_id)).filter(Boolean) : [];
   const lock = blocks.length ? 'disabled title="Due when its work block ends. Move the block to change it."' : '';
+  const len = Number(v.fields?.minutes) || 60;
+  const lens = [[30, '30m'], [60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h']];
+  if (!lens.some(([m]) => m === len)) lens.push([len, len + 'm']);
+  const lenSel = `<select id="f-plan-len" aria-label="Block length" title="How long each work block is">${lens.map(([m, l]) => `<option value="${m}" ${m === len ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const planRow = k !== 'task' || v.rrule ? '' : blocks.length
-    ? `<div class="frow"><label></label><div class="fin wrap"><span class="muted small">Due when <b>${esc(blocks.map((b) => b.title).join(', '))}</b> ends${v.fields?.deadline ? ` · deadline ${esc(fmtWhen(v.fields.deadline))}` : ''}</span><button type="button" class="btn sm ghost" data-s="plan">+ Another block</button></div></div>`
-    : `<div class="frow"><label></label><div class="fin wrap"><button type="button" class="btn sm" data-s="plan" title="Find a free hour before it's due and block it out">Plan time</button><span class="muted small">Puts an hour on your calendar before it's due. The task is then due when that hour ends.</span></div></div>`;
+    ? `<div class="frow"><label></label><div class="fin wrap"><span class="muted small">Due when <b>${esc(blocks.map((b) => b.title).join(', '))}</b> ends${v.fields?.deadline ? ` · deadline ${esc(fmtWhen(v.fields.deadline))}` : ''}</span>${lenSel}<button type="button" class="btn sm ghost" data-s="plan">+ Another block</button></div></div>`
+    : `<div class="frow"><label></label><div class="fin wrap"><button type="button" class="btn sm" data-s="plan" title="Find free time before it's due and block it out">Plan time</button>${lenSel}<span class="muted small">Blocks out time before it's due (or drag it onto the calendar). It's then due when that block ends.</span></div></div>`;
   const when = k === 'task' ? `
       <div class="frow"><label>Due</label><div class="fin"><input type="date" id="f-due-d" value="${dateOf(v.due)}" required ${lock}><input type="time" id="f-due-t" value="${timeOf(v.due)}" step="300" ${lock}>${timeOf(v.due) && !lock ? '<button type="button" class="x" data-s="clear-time" title="No time">×</button>' : ''}</div></div>${planRow}
       <div class="frow"><label>Points</label><div class="fin pts"><button type="button" class="btn sm" data-s="pts" data-d="-1" aria-label="Fewer points" ${v.done_at ? 'disabled' : ''}>−</button><input type="number" id="f-pts" min="0" max="10" step="1" value="${esc(v.fields?.points ?? 1)}" ${v.done_at ? 'disabled' : ''} aria-label="Points"><button type="button" class="btn sm" data-s="pts" data-d="1" aria-label="More points" ${v.done_at ? 'disabled' : ''}>+</button>
@@ -321,6 +325,8 @@ export function bindSheet() {
     readForm();
     if (a === 'plan') {
       // A new task (or unsaved changes) saves first, then gets its block.
+      const m = Number($('#f-plan-len')?.value) || 60;
+      if (m === 60) delete st.v.fields.minutes; else st.v.fields.minutes = m;
       st.planAfter = true;
       return save();
     }

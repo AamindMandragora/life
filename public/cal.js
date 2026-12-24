@@ -1,5 +1,6 @@
 // Month, week and day calendars. Events by their span, tasks on their due day.
-import { S, live, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, relsIn, isTimed, addMin, addDay, pad } from '/ui.js';
+import { S, live, $, $$, esc, toast, patchItem, today, nowLocal, fmtTime, fmtDay, monthName, itemColor, weekStartDay, relsIn, relsOut, isTimed, addMin, addDay, pad } from '/ui.js';
+import { planTime } from '/plan.js';
 import { occurrences, weekStartOf, minutesBetween, dayDiff, matches } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { overlayItems, foreignSheet, personColor } from '/together.js';
@@ -9,6 +10,8 @@ import { spAttr, spLabel } from '/special.js';
 // Friends' items carry _who; they show in their person's color and are read-only.
 // Linked-calendar events carry _ext (the calendar's name) and their calendar's color.
 const theirs = (x) => !!x._who || !!x._ext;
+// A task scheduled into a work block shows inside that block on the time grid, not again on its own.
+const planned = (x) => x.kind === 'task' && !x.rrule && !theirs(x) && relsOut(x.id, 'during').length > 0;
 const colorOf = (x) => { if (x._ext || !theirs(x)) return itemColor(x); const i = Math.max(0, (S.friends || []).findIndex((f) => f.id === x._who)); return personColor(i + 1, S.friends?.[i]); };
 const whoTag = (x) => (x._who ? `<b class="who">${esc((x._whoName || '?').slice(0, 1))}</b> ` : '');
 
@@ -115,12 +118,12 @@ export function gridHtml(days, filter) {
   const head = days.map((d) => `<a class="ghead ${d === t ? 'today' : ''}" href="#/cal/day/${d}"${spAttr(d)}><span>${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' })}</span><b>${Number(d.slice(8))}</b>${spLabel(d)}</a>`).join('');
   const allday = days.map((d) => {
     const here = onDay(occs, d).filter((o) => o.allDay);
-    const ev = here.filter((o) => o.x.kind === 'event'), tk = here.filter((o) => o.x.kind === 'task');
+    const ev = here.filter((o) => o.x.kind === 'event'), tk = here.filter((o) => o.x.kind === 'task' && !planned(o.x));
     return `<div class="gall" data-day="${d}">${ev.map((o) => eventChip(o, d)).join('')}${tk.map(taskChip).join('')}</div>`;
   }).join('');
   const cols = days.map((d) => {
     const blocks = [];
-    for (const o of onDay(occs, d).filter((o) => !o.allDay)) {
+    for (const o of onDay(occs, d).filter((o) => !o.allDay && !planned(o.x))) {
       const s = o.start.slice(0, 10) < d ? d + 'T00:00' : o.start;
       const eRaw = o.x.kind === 'task' ? addMin(o.start, 30) : o.end;
       const e = eRaw.slice(0, 10) > d ? addDay(d, 1) + 'T00:00' : eRaw;
@@ -142,7 +145,7 @@ export function dayAside(d) {
   const t = today();
   const due = live().filter((x) => x.kind === 'task' && !x.rrule && x.due && x.due.slice(0, 10) === d);
   const overdue = d === t ? live().filter((x) => x.kind === 'task' && !x.done_at && !x.rrule && x.due && x.due.slice(0, 10) < t).sort((a, b) => a.due.localeCompare(b.due)) : [];
-  const row = (x) => `<div class="trow ${x.done_at ? 'done' : ''}" data-ref="${x.id}"><button class="cb ${x.done_at ? 'on' : ''}" data-act="done" data-ref="${x.id}"></button><span class="dot" style="--c:${itemColor(x)}"></span><span class="grow">${esc(x.title)}</span><span class="muted small">${x.due.slice(0, 10) !== d ? esc(fmtDay(x.due.slice(0, 10))) : isTimed(x.due) ? fmtTime(x.due.slice(11)) : ''}</span></div>`;
+  const row = (x) => `<div class="trow ${x.done_at ? 'done' : ''}" data-ref="${x.id}" draggable="${!x.done_at}" title="Drag onto the calendar to block out time for it"><button class="cb ${x.done_at ? 'on' : ''}" data-act="done" data-ref="${x.id}"></button><span class="dot" style="--c:${itemColor(x)}"></span><span class="grow">${esc(x.title)}</span><span class="muted small">${x.due.slice(0, 10) !== d ? esc(fmtDay(x.due.slice(0, 10))) : isTimed(x.due) ? fmtTime(x.due.slice(11)) : ''}</span></div>`;
   return `<aside class="dayside">
     ${overdue.length ? `<h3>Overdue</h3>${overdue.map(row).join('')}` : ''}
     <h3>Due ${d === t ? 'today' : fmtDay(d)}</h3>${due.map(row).join('') || '<p class="muted small">Nothing due.</p>'}
@@ -194,20 +197,29 @@ export function mountCal(root) {
   });
   // Month and all-day rows: native drag and drop between days.
   root.addEventListener('dragstart', (e) => {
-    const c = e.target.closest('.cc[data-ref]');
+    const c = e.target.closest('.cc[data-ref], .dayside .trow[data-ref][draggable=true]');
     if (!c) return;
     e.dataTransfer.setData('text/life-ref', c.dataset.ref);
     e.dataTransfer.effectAllowed = 'move';
   });
-  root.addEventListener('dragover', (e) => { const cell = e.target.closest('[data-day].mcell, [data-day].gall'); if (cell) { e.preventDefault(); cell.classList.add('drop'); } });
+  root.addEventListener('dragover', (e) => { const cell = e.target.closest('.mcell[data-day], .gall[data-day], .gcol[data-day]'); if (cell) { e.preventDefault(); cell.classList.add('drop'); } });
   root.addEventListener('dragleave', (e) => { e.target.closest?.('.drop')?.classList.remove('drop'); });
   root.addEventListener('drop', async (e) => {
-    const cell = e.target.closest('[data-day]');
+    const cell = e.target.closest('.mcell[data-day], .gall[data-day], .gcol[data-day]');
     const ref = e.dataTransfer.getData('text/life-ref');
     $$('.drop', root).forEach((c) => c.classList.remove('drop'));
     if (!cell || !ref) return;
     e.preventDefault();
     const { x, occ } = refItem(ref);
+    if (!x) return;
+    // Dropped on a time: a task gets a work block there; an event moves there.
+    if (cell.classList.contains('gcol')) {
+      const r = cell.getBoundingClientRect();
+      const m = Math.max(0, Math.min(1440 - SNAP, Math.round(((e.clientY - r.top) / HOUR) * 60 / SNAP) * SNAP));
+      const start = `${cell.dataset.day}T${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+      if (x.kind === 'task' && !x.rrule) return planTime(x, { start }).catch((err) => toast(err.message));
+      return moveRef(ref, start).catch((err) => toast(err.message));
+    }
     const cur = occ ? occurrences([x], occ, addDay(occ, 400)).find((q) => q.key === occ)?.start : x.kind === 'event' ? x.start : x.due;
     if (!cur) return;
     const day = cell.dataset.day;
@@ -277,7 +289,8 @@ export function mountCal(root) {
           const { occ } = refItem(ref);
           const o = occ ? occurrences([x], occ, addDay(occ, 400)).find((q) => q.key === occ) : { start: x.start };
           await moveRef(ref, o.start, addMin(o.start, target.resize));
-        } else if (target) await moveRef(ref, at(target.col, target.m));
+        } else if (target && x.kind === 'task' && !x.rrule) await planTime(x, { start: at(target.col, target.m) }); // a task dragged to a time gets a work block there
+        else if (target) await moveRef(ref, at(target.col, target.m));
       } catch (err) { toast(err.message); window.dispatchEvent(new Event('life:changed')); }
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);

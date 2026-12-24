@@ -192,6 +192,47 @@ await step('plan time for a task', async () => {
   await p.screenshot({ path: SP + '/f_plan.png' });
   await p.keyboard.press('Escape');
 });
+await step('plan a 2h block, and drag a task onto the week', async () => {
+  const q = (path) => p.evaluate(async (path) => (await (await fetch('/api/' + path, { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()), path);
+  const mins = (a, b) => (Date.parse(b + ':00Z') - Date.parse(a + ':00Z')) / 60000;
+  // length picker
+  const hw = (await q('items?kind=task&q=HW 12'))[0];
+  await p.goto(BASE + '/#/i/' + hw.id); await p.waitForTimeout(400);
+  await p.click('[data-act=edit]');
+  await p.selectOption('#f-plan-len', '120');
+  await p.click('#sheet [data-s=plan]');
+  await p.waitForTimeout(1200);
+  const hwf = await q('items/' + hw.id);
+  const b1 = await q('items/' + hwf.rels.find((r) => r.type === 'during').other.id);
+  log.push('  2h block ' + b1.start + '–' + b1.end + ', minutes ' + hwf.fields.minutes);
+  if (mins(b1.start, b1.end) !== 120 || hwf.fields.minutes !== 120 || hwf.due !== b1.end) throw new Error('2h block not right');
+  // drag an all-day task from the week's all-day row into 3pm
+  const t0 = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+  await p.goto(BASE + '/#/cal/week/' + t0); await p.waitForTimeout(700);
+  const ok = await p.evaluate(() => {
+    const chip = [...document.querySelectorAll('.gall .cc')].find((c) => c.textContent.includes('Write essay'));
+    const col = document.querySelector('.gcol.today');
+    if (!chip || !col) return 'missing ' + !!chip + ' ' + !!col;
+    const dt = new DataTransfer();
+    chip.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    const r = col.getBoundingClientRect(), hour = parseFloat(getComputedStyle(document.querySelector('.grid')).getPropertyValue('--hour'));
+    const y = r.top + hour * 15 + 2;
+    col.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 10, clientY: y }));
+    col.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 10, clientY: y }));
+    return 'ok';
+  });
+  if (ok !== 'ok') throw new Error(ok);
+  await p.waitForTimeout(1200);
+  const we = (await q('items?kind=task&q=Write essay'))[0];
+  const wf = await q('items/' + we.id);
+  const b2l = wf.rels.find((r) => r.type === 'during');
+  if (!b2l) throw new Error('drop made no block');
+  const b2 = await q('items/' + b2l.other.id);
+  log.push('  dropped block ' + b2.start + '–' + b2.end + ', task due ' + wf.due);
+  if (b2.start.slice(11) !== '15:00' || wf.due !== b2.end) throw new Error('drop block not at 3pm');
+  if (await p.locator('.gall .cc:has-text("Write essay")').count()) throw new Error('planned task still shown on its own');
+  await p.screenshot({ path: SP + '/f_plan_week.png' });
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

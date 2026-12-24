@@ -30,11 +30,13 @@ export function freeSlot(len, before) {
   return null;
 }
 
-export async function planTime(task, minutes) {
-  const len = Number(minutes || task.fields?.minutes) || 60;
+// opts: {minutes, start}. With a start (a drop on the calendar) the block goes exactly there.
+export async function planTime(task, opts = {}) {
+  if (typeof opts === 'number') opts = { minutes: opts };
+  const len = Number(opts.minutes || task.fields?.minutes) || 60;
   const dl = task.fields?.deadline || task.due;
   const deadline = dl ? (isTimed(dl) ? dl : dl + 'T23:59') : null;
-  let start = freeSlot(len, deadline), late = false;
+  let start = opts.start || freeSlot(len, deadline), late = false;
   if (!start) { start = freeSlot(len, null); late = true; }
   if (!start) return toast('No free hour in the next week. Make a block on the calendar and link it.');
   const ev = await createItem({ kind: 'event', title: task.title, tags: task.tags || [], start, end: addMin(start, len), rels: [{ type: 'during', from: task.id }] });
@@ -44,7 +46,7 @@ export async function planTime(task, minutes) {
   S.items = S.items.map((x) => (x.id === item.id ? item : x));
   reindex();
   const day = start.slice(0, 10);
-  toast(`${late ? 'Nothing free before the deadline, so: ' : 'Planned '}${day === today() ? 'today' : fmtDay(day)}, ${fmtTime(start.slice(11))}–${fmtTime(addMin(start, len).slice(11))}. Drag it on the calendar to move it.`);
+  toast(`${late ? 'Nothing free before the deadline, so: ' : opts.start ? 'Blocked out ' : 'Planned '}${day === today() ? 'today' : fmtDay(day)}, ${fmtTime(start.slice(11))}–${fmtTime(addMin(start, len).slice(11))}. Drag it on the calendar to move it.`);
   window.dispatchEvent(new Event('life:changed'));
   return ev;
 }

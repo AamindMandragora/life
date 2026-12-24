@@ -1,5 +1,5 @@
 // Network first; falls back to cache so the app shell opens offline.
-const CACHE = 'life-v3-26';
+const CACHE = 'life-v3-27';
 const SHELL = ['/', '/index.html', '/app.js', '/ui.js', '/core.js', '/sheet.js', '/cal.js', '/views.js', '/pages.js', '/widgets.js', '/together.js', '/notify.js', '/goals.js', '/share.js', '/extcal.js', '/special.js', '/school.js', '/places.js', '/gallery.js', '/plan.js', '/vendor/ical.min.js', '/style.css', '/manifest.webmanifest', '/icons/icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
