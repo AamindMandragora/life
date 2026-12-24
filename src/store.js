@@ -1,6 +1,6 @@
 // D1 data access. Every function takes the user id; nothing crosses users.
 import { onItemChange } from './game.js';
-import { KINDS, REL, DATE_RE, OCC_RE, isTimed, addMin, minutesBetween, normTag, splitRef, matches, sortValue, anchor } from '../public/core.js';
+import { KINDS, REL, DATE_RE, OCC_RE, isTimed, addMin, minutesBetween, normTag, splitRef, matches, sortValue, anchor, occurrences } from '../public/core.js';
 
 export const now = () => new Date().toISOString();
 const J = (s, d = {}) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -176,6 +176,7 @@ export async function createItems(env, uid, list, opts = {}) {
   }
   for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
   if (!opts.imported) for (const m of made) if (m.done_at) await onItemChange(env, uid, null, m);
+  for (const id of new Set(rels.filter((r) => r.type === 'during').map((r) => r.from_id))) await syncDuring(env, uid, id);
   return made.map(({ _rels, ...x }) => ({ ...x, rels: rels.filter((r) => r.from_id === x.id || r.to_id === x.id) }));
 }
 
@@ -220,6 +221,7 @@ export async function updateItem(env, uid, id, patch) {
   if (tags !== c.tags) stmts.push(env.DB.prepare('DELETE FROM item_tags WHERE item_id=?').bind(c.id), ...tagStmts(env, uid, c.id, tags));
   await env.DB.batch(stmts);
   await onItemChange(env, uid, c, n);
+  if (c.kind === 'event' && (c.start !== n.start || c.end !== n.end || c.rrule !== n.rrule || JSON.stringify(c.occ) !== JSON.stringify(n.occ) || n.kind !== 'event')) await syncTasksOf(env, uid, c.id);
   const rels = [];
   for (const r of patch.rels || []) rels.push(await addRel(env, uid, r.to ? { from: c.id, to: r.to, occ: r.occ, type: r.type } : { from: r.from, to: c.id, type: r.type }));
   return rels.length ? { ...n, rels } : n;
@@ -239,11 +241,13 @@ export async function completeItem(env, uid, id, { on, undo } = {}) {
 
 export async function deleteItem(env, uid, id) {
   const c = await getItem(env, uid, id);
+  const hung = c.kind === 'event' ? (await env.DB.prepare("SELECT from_id FROM rels WHERE user_id=? AND to_id=? AND type='during'").bind(uid, c.id).all()).results.map((r) => r.from_id) : [];
   await env.DB.batch([
     env.DB.prepare('DELETE FROM items WHERE user_id=? AND id=?').bind(uid, c.id),
     env.DB.prepare('DELETE FROM item_tags WHERE item_id=?').bind(c.id),
     env.DB.prepare('DELETE FROM rels WHERE user_id=? AND (from_id=? OR to_id=?)').bind(uid, c.id, c.id),
   ]);
+  for (const t of new Set(hung)) await syncDuring(env, uid, t);
   return { deleted: c.id, title: c.title };
 }
 
@@ -263,11 +267,46 @@ export async function addRel(env, uid, r) {
   if (dup) return rowToRel(dup);
   const rel = { id: uid16(), from_id: a.id, to_id: b.id, to_occ: occ, type: String(r.type), created_at: now() };
   await relStmt(env, uid, rel).run();
+  if (rel.type === 'during') await syncDuring(env, uid, a.id);
   return rel;
 }
 export async function deleteRel(env, uid, id) {
+  const r = await env.DB.prepare('SELECT from_id, type FROM rels WHERE user_id=? AND id=?').bind(uid, id).first();
   await env.DB.prepare('DELETE FROM rels WHERE user_id=? AND id=?').bind(uid, id).run();
+  if (r?.type === 'during') await syncDuring(env, uid, r.from_id);
   return { ok: true };
+}
+
+// ---------- tasks scheduled during events ----------
+// A task you scheduled into an event (a work block) is due when that event ends, and moves with it.
+// Its own due date is kept as fields.deadline, and comes back when it's no longer scheduled anywhere.
+function endOf(ev, occ) {
+  if (!ev.rrule) return ev.end || ev.start;
+  const from = occ || new Date().toISOString().slice(0, 10);
+  const o = occurrences([ev], from, addMin(from + 'T00:00', 400 * 1440).slice(0, 10)).find((q) => !occ || q.key === occ);
+  return o ? o.end || o.start : null;
+}
+export async function syncDuring(env, uid, taskId) {
+  const t = await getItem(env, uid, taskId).catch(() => null);
+  if (!t || t.kind !== 'task' || t.rrule) return;
+  const links = (await env.DB.prepare("SELECT to_id, to_occ FROM rels WHERE user_id=? AND from_id=? AND type='during'").bind(uid, t.id).all()).results;
+  const ends = [];
+  for (const l of links) { const ev = await getItem(env, uid, l.to_id).catch(() => null); const e = ev && ev.kind === 'event' ? endOf(ev, l.to_occ) : null; if (e) ends.push(e); }
+  const fields = { ...t.fields };
+  let due = t.due;
+  if (ends.length) {
+    if (fields.deadline == null) fields.deadline = t.due;
+    due = ends.sort().at(-1);
+  } else if (fields.deadline != null) {
+    due = fields.deadline;
+    delete fields.deadline;
+  }
+  if (due === t.due && JSON.stringify(fields) === JSON.stringify(t.fields)) return;
+  await env.DB.prepare('UPDATE items SET due_at=?, fields=?, updated_at=? WHERE user_id=? AND id=?').bind(due, JSON.stringify(fields), now(), uid, t.id).run();
+}
+async function syncTasksOf(env, uid, eventId) {
+  const ts = (await env.DB.prepare("SELECT DISTINCT from_id FROM rels WHERE user_id=? AND to_id=? AND type='during'").bind(uid, eventId).all()).results;
+  for (const r of ts) await syncDuring(env, uid, r.from_id);
 }
 
 // ---------- tags ----------

@@ -14,6 +14,7 @@ const INSTRUCTIONS = `Life is a shared planner. Everything is an item of one of 
 Dates are local time: "YYYY-MM-DD" (all day) or "YYYY-MM-DDTHH:MM". Call get_day first to learn today's date.
 Optional on any item: body (notes), tags (slash paths like "school/CS 374"; the first part is a page in the app), fields (any properties, e.g. {"location": "Siebel 1404"}), rrule (repeat rule, e.g. "FREQ=WEEKLY;BYDAY=TU,TH").
 Links between items (from -> to): ${Object.entries(REL).map(([k, v]) => `${k} = ${v.from} ${v.reads} ${v.to}`).join('; ')}.
+Work blocks: to plan time for a task, create an event for it and link the task "during" it. The task then becomes due when the event ends and moves with it; its real due date is kept in fields.deadline (restored if the link is removed). Put blocks before the deadline and in free time.
 Repeating items: get_schedule returns one row per occurrence with occurrence = "YYYY-MM-DD"; pass that occurrence to complete_item, update_item (occurrences) or link_items to act on just that one.
 Points: a finished task earns fields.points (default 1, max 10). Only tasks planned at least an hour ahead score; late = half; a day early (planned a day ahead) = +50%; beyond a habit's target = +50%. Habits are targets like "gym 3x/week"; missing one costs points and breaks its streak. Use get_progress to see where things stand.
 Ids accept a unique prefix of 8+ characters. Friends are people who share with each other: their items are read-only (get_schedule with friend, get_scoreboard).`;

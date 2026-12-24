@@ -6,6 +6,7 @@ import { schoolAction, saveCanvas } from '/school.js';
 import { placesPage, placesAction, savePlace } from '/places.js';
 import { sharedPage, shareDialog } from '/share.js';
 import { openSheet, bindSheet } from '/sheet.js';
+import { planTime } from '/plan.js';
 import { monthHtml, gridHtml, dayAside, calTitle, calStep, mountCal, scrollGrid, openRef } from '/cal.js';
 import { renderView, loadCfg, DEFAULT_VIEW, TASKS_VIEW } from '/views.js';
 import { iosAction, homePage, tagPage, tagSettings, itemPage, settingsPage, settingsAction, loginPage } from '/pages.js';
@@ -155,6 +156,7 @@ document.addEventListener('click', async (e) => {
       refresh();
     } else if (a === 'open') openRef(b.dataset.ref);
     else if (a === 'edit') openSheet({ item: S.byId.get(b.dataset.ref) });
+    else if (a === 'plan') { const t = S.byId.get(b.dataset.ref); if (t) await planTime(t).catch((err) => toast(err.message)); }
     else if (a === 'new') {
       const d = b.dataset;
       const prefill = {};

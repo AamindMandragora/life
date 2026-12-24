@@ -172,6 +172,26 @@ await step('edit settings things in place', async () => {
   await p.click('#cals .trow:has-text("Cal B") summary');
   await p.screenshot({ path: SP + '/f_settings_edit.png', fullPage: true });
 });
+await step('plan time for a task', async () => {
+  const q = (path) => p.evaluate(async (path) => (await (await fetch('/api/' + path, { headers: { authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()), path);
+  await p.goto(BASE + '/#/db'); await p.waitForTimeout(500);
+  await p.click('text=Buy groceries', { timeout: 5000 });
+  await p.click('#sheet [data-s=plan]');
+  await p.waitForTimeout(1200);
+  const t = (await q('items?kind=task&q=Buy groceries'))[0];
+  const full = await q('items/' + t.id);
+  const block = full.rels.find((r) => r.type === 'during');
+  if (!block) throw new Error('no work block linked');
+  const ev = await q('items/' + block.other.id);
+  log.push('  block ' + ev.start + '–' + ev.end + ', task due ' + full.due + ', deadline ' + full.fields.deadline);
+  if (full.due !== ev.end) throw new Error('task not due at the end of its block');
+  if (!full.fields.deadline) throw new Error('deadline not kept');
+  await p.goto(BASE + '/#/i/' + t.id); await p.waitForTimeout(500);
+  await p.click('[data-act=edit]', { timeout: 5000 });
+  await p.waitForSelector('#sheet #f-due-d[disabled]', { timeout: 5000 });
+  await p.screenshot({ path: SP + '/f_plan.png' });
+  await p.keyboard.press('Escape');
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

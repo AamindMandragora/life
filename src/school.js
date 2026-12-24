@@ -43,9 +43,11 @@ export async function upsert(env, uid, source, list) {
     const x = have.get(key);
     if (x) {
       const patch = {};
-      if (x.due !== due) patch.due = due;
+      // A task you've planned into a work block keeps that block's end as its due; the real date is its deadline.
+      if (x.fields.deadline != null) { if (x.fields.deadline !== due) patch.fields = { deadline: due }; }
+      else if (x.due !== due) patch.due = due;
       if (x.title !== title) patch.title = title;
-      if (link && x.fields.link !== link) patch.fields = { link };
+      if (link && x.fields.link !== link) patch.fields = { ...(patch.fields || {}), link };
       if (Object.keys(patch).length) { await db.updateItem(env, uid, x.id, patch); changed++; }
       if (a.done && !x.done_at) { await db.completeItem(env, uid, x.id, {}); checked++; }
       continue;

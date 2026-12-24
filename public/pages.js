@@ -241,7 +241,8 @@ export function itemPage(root, id) {
     ${upcoming.length ? `<h3 class="sub">Next times</h3><div class="list">${upcoming.map((o) => `<div class="trow" data-ref="${o.ref}"><span class="grow">${esc(fmtDay(o.start.slice(0, 10)))}</span><span class="muted small">${o.allDay ? '' : fmtTime(o.start.slice(11))}${o.done ? ' · done' : ''}</span></div>`).join('')}</div>` : ''}
     <div class="relcols">${relList(outs, 'out')}${relList(ins, 'in')}</div>
     <div class="row-btns">${x.kind === 'info' ? `<button class="btn sm ghost" data-act="new" data-kind="task" data-for="${x.id}">+ Task for this</button><button class="btn sm ghost" data-act="new" data-kind="event" data-for="${x.id}">+ Event for this</button>` : ''}
-      ${x.kind === 'event' ? `<button class="btn sm ghost" data-act="new" data-kind="task" data-before="${x.id}">+ Prep task</button>` : ''}</div>
+      ${x.kind === 'event' ? `<button class="btn sm ghost" data-act="new" data-kind="task" data-before="${x.id}">+ Prep task</button>` : ''}
+      ${x.kind === 'task' && !x.rrule && !x.done_at ? `<button class="btn sm ghost" data-act="plan" data-ref="${x.id}">${relsOut(x.id, 'during').length ? '+ Another work block' : 'Plan time'}</button>` : ''}</div>
   </div>`;
 }
 

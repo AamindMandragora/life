@@ -31,7 +31,7 @@ rel  { id, from_id, to_id, to_occ, type, created_at }
 | type       | from → to      | reads                          |
 |------------|----------------|--------------------------------|
 | `before`   | task → event   | prereq: finish before the event |
-| `during`   | task → event   | coreq: do it during the event (schedule task X during event Y) |
+| `during`   | task → event   | coreq: do it during the event (schedule task X during event Y). The task is then due when the event ends and moves with it; its own date is kept as `fields.deadline` and comes back when the link goes |
 | `after`    | task → event   | postreq: do it after the event |
 | `requires` | task → task    | task A requires task W first   |
 | `with`     | any → info     | uses it (cook *with* recipe B) |
