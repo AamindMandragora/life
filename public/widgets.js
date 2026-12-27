@@ -7,7 +7,7 @@
 //   life.relate(from, to, type) / life.open(id) / life.setting(key) / life.save(key, value)
 //   life.together()               you and each friend: [{id, name, me, items}] (for competitive widgets)
 //   life.on('change', fn)         re-run when data changes
-import { S, live, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDone, addRel, loadAll, today, saveSetting } from '/ui.js';
+import { S, live, $, $$, esc, toast, api, createItem, patchItem, deleteItem, toggleDone, addRel, loadAll, today, saveSetting, ask } from '/ui.js';
 import { matches, occurrences } from '/core.js';
 import { openSheet } from '/sheet.js';
 import { GALLERY } from '/gallery.js';
@@ -64,7 +64,7 @@ const METHODS = {
   create: async (x) => plain(await createItem(x)),
   update: async (id, p) => plain(await patchItem(id, p)),
   done: async (ref, undo = false) => plain(await toggleDone(ref, !undo)),
-  remove: async (id) => { if (!confirm('A widget wants to delete "' + (S.byId.get(id)?.title || id) + '". Allow?')) throw new Error('cancelled'); await deleteItem(id); return true; },
+  remove: async (id) => { if (!(await ask('A widget wants to delete "' + (S.byId.get(id)?.title || id) + '". Allow?', 'Allow'))) throw new Error('cancelled'); await deleteItem(id); return true; },
   relate: async (from, to, type, occ) => plain(await addRel(from, to, type, occ)),
   open: (id) => { const x = S.byId.get(String(id).split('@')[0]); if (x) openSheet({ item: x, occ: String(id).split('@')[1] }); return true; },
   newItem: (prefill = {}) => { openSheet({ kind: prefill.kind || 'task', prefill }); return true; },
@@ -149,5 +149,5 @@ export function widgetEditor(root, id) {
     toast('Saved');
     if (!w.id) location.hash = '#/widgets/' + saved.id;
   };
-  if (w.id) $('#w-del').onclick = async () => { if (!confirm('Delete this widget?')) return; await api('widgets/' + w.id, { method: 'DELETE' }); S.widgets = S.widgets.filter((x) => x.id !== w.id); location.hash = '#/widgets'; };
+  if (w.id) $('#w-del').onclick = async () => { if (!(await ask('Delete this widget?', 'Delete'))) return; await api('widgets/' + w.id, { method: 'DELETE' }); S.widgets = S.widgets.filter((x) => x.id !== w.id); location.hash = '#/widgets'; };
 }

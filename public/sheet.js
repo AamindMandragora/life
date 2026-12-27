@@ -1,5 +1,5 @@
 // The one editor for every item: required fields first, everything else on request.
-import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, liveTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag } from '/ui.js';
+import { S, $, $$, esc, toast, createItem, patchItem, deleteItem, removeRel, toggleDone, today, nowLocal, fmtSpan, fmtWhen, kindLabel, liveTags, tagColor, fieldDefs, relsOut, relsIn, REL, isTimed, addMin, addDay, normTag, ask } from '/ui.js';
 import { parseRule, ruleString, describeRule, minutesBetween, occurrences, DOW } from '/core.js';
 import { planTime } from '/plan.js';
 
@@ -357,7 +357,7 @@ export function bindSheet() {
     }
     else if (a === 'delete') {
       const x = st.item;
-      if (!confirm(`Delete "${x.title}"?`)) return;
+      if (!(await ask(`Delete "${x.title}"?`, 'Delete'))) return;
       await deleteItem(x.id);
       d.close();
       toast('Deleted');

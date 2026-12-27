@@ -233,6 +233,22 @@ await step('plan a 2h block, and drag a task onto the week', async () => {
   if (await p.locator('.gall .cc:has-text("Write essay")').count()) throw new Error('planned task still shown on its own');
   await p.screenshot({ path: SP + '/f_plan_week.png' });
 });
+await step('delete on a phone, through the in-app confirm', async () => {
+  const q = (path, opt) => p.evaluate(async ([path, opt]) => (await (await fetch('/api/' + path, { ...opt, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()), [path, opt]);
+  await p.setViewportSize({ width: 390, height: 844 });
+  const made = await q('items', { method: 'POST', body: JSON.stringify({ kind: 'task', title: 'Throwaway', due: '2027-01-05' }) });
+  const id = (made.items || [made])[0].id;
+  await p.goto(BASE + '/#/i/' + id); await p.reload(); await p.waitForTimeout(800);
+  await p.click('[data-act=edit]', { timeout: 5000 });
+  await p.click('#sheet [data-s=delete]', { timeout: 5000 });
+  await p.waitForSelector('dialog#ask[open]', { timeout: 3000 });
+  await p.screenshot({ path: SP + '/f_ask.png' });
+  await p.click('#ask [value=yes]');
+  await p.waitForTimeout(800);
+  const left = await q('items?kind=task&q=Throwaway');
+  if (left.length) throw new Error('not deleted');
+  await p.setViewportSize({ width: 1400, height: 900 });
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

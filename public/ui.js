@@ -111,6 +111,13 @@ export async function saveTag(path, cfg) {
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// An in-app "are you sure?". The browser's confirm() always answers no inside the iPhone app's web view.
+export function ask(msg, ok = 'Delete') {
+  let d = document.getElementById('ask');
+  if (!d) { d = document.createElement('dialog'); d.id = 'ask'; document.body.appendChild(d); }
+  d.innerHTML = `<form method="dialog"><p>${esc(msg)}</p><div class="ask-row"><button class="btn ghost" value="no">Cancel</button><button class="btn primary ${/delete|remove|stop|revoke|drop/i.test(ok) ? 'danger-fill' : ''}" value="yes">${esc(ok)}</button></div></form>`;
+  return new Promise((res) => { d.onclose = () => res(d.returnValue === 'yes'); d.returnValue = ''; d.showModal(); d.querySelector('[value=yes]').focus(); });
+}
 export function toast(msg, action) {
   const t = $('#toast');
   t.innerHTML = esc(msg) + (action ? ` <button class="link" data-toast>${esc(action.label)}</button>` : '');

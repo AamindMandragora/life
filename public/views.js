@@ -1,5 +1,5 @@
 // Database-style views over items: table, list or board, with filters, grouping, sorting and saved views.
-import { S, live, $, esc, toast, api, patchItem, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, tagTop, icon } from '/ui.js';
+import { S, live, $, esc, toast, api, patchItem, today, fmtWhen, fmtSpan, fmtDay, kindLabel, itemColor, tagColor, allTags, fieldKeys, fieldDefs, repeatText, blockedBy, isTimed, addDay, tagTop, icon, ask } from '/ui.js';
 import { matches, sortValue, anchor, occurrences, weekStartOf } from '/core.js';
 import { openSheet } from '/sheet.js';
 
@@ -162,7 +162,7 @@ export function renderView(root, cfg, { key, saved, onChange } = {}) {
     }
     else if (a === 'rename') { const name = prompt('Rename view:', saved.name); if (!name) return; saved.name = name; await persist(); window.dispatchEvent(new Event('life:nav')); }
     else if (a === 'delete') {
-      if (!confirm(`Delete the view "${saved.name}"? (Items stay.)`)) return;
+      if (!(await ask(`Delete the view "${saved.name}"? (Items stay.)`, 'Delete view'))) return;
       await api('views/' + saved.id, { method: 'DELETE' });
       S.views = S.views.filter((v) => v.id !== saved.id);
       location.hash = '#/db';

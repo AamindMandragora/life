@@ -1,7 +1,7 @@
 // Places: info items tagged "places", with fields address, lat, lon, hours ("7-23,7-23,7-23,7-23,7-23,9-18,closed", Mon to Sun) and aliases.
 // The Places page maps them, says how long each takes to reach from where you are (walking, or one MTD bus),
 // and shows live buses at the stops near you. An event whose location names a place gets a "leave by" on Today.
-import { PALETTE, S, $, esc, api, toast, createItem, patchItem, deleteItem, fmtTime, nowLocal } from '/ui.js';
+import { PALETTE, S, $, esc, api, toast, createItem, patchItem, deleteItem, fmtTime, nowLocal, ask } from '/ui.js';
 import { addMin, hasTag } from '/core.js';
 
 export const places = () => S.items.filter((x) => x.kind === 'info' && hasTag(x, 'places'));
@@ -241,7 +241,7 @@ export async function savePlace(form) {
 }
 export async function placesAction(a, b) {
   if (a === 'pl-edit') placeSheet(b.dataset.id ? S.byId.get(b.dataset.id) : null);
-  else if (a === 'pl-del') { if (!confirm('Remove this place?')) return; await deleteItem(b.dataset.id); document.getElementById('sheet').close(); window.dispatchEvent(new Event('life:changed')); }
+  else if (a === 'pl-del') { if (!(await ask('Remove this place?', 'Remove'))) return; await deleteItem(b.dataset.id); document.getElementById('sheet').close(); window.dispatchEvent(new Event('life:changed')); }
   else if (a === 'pl-locate') { await travelTimes(true); if (!here()) toast("This device didn't share its location; times are from Home."); window.dispatchEvent(new Event('life:changed')); }
   else if (a === 'pl-buses') await showBuses();
 }

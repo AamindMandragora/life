@@ -490,6 +490,11 @@ details.edit[open] { flex-basis: 100%; }
   .mbar b { font-size: 15px; font-weight: 650; }
   .mbar .btn { font-size: 18px; padding: 2px 12px; }
 }
+dialog#ask { border: 1px solid var(--ink); padding: 18px 20px; max-width: min(360px, 90vw); background: var(--bg, #fff); color: inherit; }
+dialog#ask::backdrop { background: rgba(0,0,0,.25); }
+dialog#ask p { margin: 0 0 16px; line-height: 1.4; }
+dialog#ask .ask-row { display: flex; justify-content: flex-end; gap: 8px; }
+.btn.primary.danger-fill { background: var(--warn); border-color: var(--warn); }
 @media (max-width: 700px) {
   h1 { font-size: 44px; }
   .page { padding: 24px 18px 96px; }

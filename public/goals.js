@@ -1,5 +1,5 @@
 // Goals: points, level, big goals (each with its own score and level), habits (targets per day/week with streaks), rewards, and the points log.
-import { S, $, esc, toast, api, liveTags, fmtDay, icon } from '/ui.js';
+import { S, $, esc, toast, api, liveTags, fmtDay, icon, ask } from '/ui.js';
 
 export const WHY = { unplanned: 'not planned ahead', late: 'late: half', early: 'early: +50%', extra: 'extra work: +50%' };
 const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
@@ -108,11 +108,11 @@ export async function goalsAction(a, b) {
   if (a === 'claim') {
     const r = await api(`rewards/${b.dataset.id}/claim`, { method: 'POST', body: {} });
     toast(`Enjoy it: ${r.claimed}!${r.spent ? ` (−${r.spent} pts)` : ''}`);
-  } else if (a === 'rmhabit') { if (!confirm('Stop tracking this habit? Its points history stays.')) return; await api('habits/' + b.dataset.id, { method: 'DELETE' }); }
-  else if (a === 'rmgoal') { if (!confirm('Drop this goal? Your points stay; only its score card goes.')) return; await api('goals/' + b.dataset.id, { method: 'DELETE' }); }
-  else if (a === 'rmreward') { if (!confirm('Delete this reward?')) return; await api('rewards/' + b.dataset.id, { method: 'DELETE' }); }
+  } else if (a === 'rmhabit') { if (!(await ask('Stop tracking this habit? Its points history stays.', 'Stop tracking'))) return; await api('habits/' + b.dataset.id, { method: 'DELETE' }); }
+  else if (a === 'rmgoal') { if (!(await ask('Drop this goal? Your points stay; only its score card goes.', 'Drop goal'))) return; await api('goals/' + b.dataset.id, { method: 'DELETE' }); }
+  else if (a === 'rmreward') { if (!(await ask('Delete this reward?', 'Delete'))) return; await api('rewards/' + b.dataset.id, { method: 'DELETE' }); }
   else if (a === 'dispute') {
-    if (!confirm("Dispute this? Their points for it are on hold until you withdraw. Tell them why!")) return;
+    if (!(await ask("Dispute this? Their points for it are on hold until you withdraw. Tell them why!", 'Dispute'))) return;
     await api(`friends/${b.dataset.friend}/dispute`, { method: 'POST', body: { entry: b.dataset.entry } }); toast('Disputed');
   } else if (a === 'undispute') { await api(`friends/${b.dataset.friend}/dispute`, { method: 'POST', body: { entry: b.dataset.entry, on: false } }); toast('Withdrawn'); }
   window.dispatchEvent(new Event('life:changed'));

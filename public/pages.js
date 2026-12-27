@@ -1,5 +1,5 @@
 // Today, tag pages, item pages, settings, sign-in.
-import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, applyAccent, live, isArchived } from '/ui.js';
+import { S, $, $$, esc, toast, api, saveSetting, saveTag, setToken, today, nowLocal, fmtWhen, fmtSpan, fmtDay, fmtTime, kindLabel, itemColor, tagColor, tagCfg, md, relsIn, relsOut, repeatText, blockedBy, REL, isTimed, addDay, tagTop, hasTag, PALETTE, tagLabel, applyAccent, live, isArchived, ask } from '/ui.js';
 import { occurrences, matches } from '/core.js';
 import { widgetFrame, mountWidgets, widgetsFor } from '/widgets.js';
 import { friendsPanel, PERSON_COLORS } from '/together.js';
@@ -318,7 +318,7 @@ export async function settingsAction(a, b) {
     const r = await api('tokens', { method: 'POST', body: { scope: b.dataset.scope, label: { api: 'API token', feed: 'Calendar feed', mcp: 'MCP' }[b.dataset.scope] } });
     const o = $('#tok-out'); o.hidden = false; o.textContent = r.url || r.token;
     toast('Copy it now. It is shown once.');
-  } else if (a === 'rmtoken') { if (!confirm('Revoke this token?')) return; await api('tokens/' + b.dataset.id, { method: 'DELETE' }); window.dispatchEvent(new Event('life:changed')); }
+  } else if (a === 'rmtoken') { if (!(await ask('Revoke this token?', 'Revoke'))) return; await api('tokens/' + b.dataset.id, { method: 'DELETE' }); window.dispatchEvent(new Event('life:changed')); }
   else if (a === 'export') {
     const data = await api('export');
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));

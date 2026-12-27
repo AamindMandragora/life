@@ -1,6 +1,6 @@
 import { habitLine, entryRow } from '/goals.js';
 // Sharing in the app: the Together dashboard, joining through an invite, and friends' items on your calendar.
-import { S, $, esc, api, toast, setToken, today, localYmd, fmtTime, fmtDay, fmtWhen, isTimed } from '/ui.js';
+import { S, $, esc, api, toast, setToken, today, localYmd, fmtTime, fmtDay, fmtWhen, isTimed, ask } from '/ui.js';
 import { occurrences, weekStartOf } from '/core.js';
 
 // Every completion an item has produced: one-off done_at, plus each done occurrence of a repeating one.
@@ -170,7 +170,7 @@ export function friendsPanel() {
 export async function friendAction(a, b) {
   if (a === 'facc') { const r = await api(`requests/${b.dataset.id}/accept`, { method: 'POST', body: {} }); toast(`You and ${r.friend.name} are friends`); }
   else if (a === 'fdrop') await api('requests/' + b.dataset.id, { method: 'DELETE' });
-  else if (a === 'rmfriend') { if (!confirm('Stop sharing with this person? You both stop seeing each other.')) return; await api('friends/' + b.dataset.id, { method: 'DELETE' }); }
+  else if (a === 'rmfriend') { if (!(await ask('Stop sharing with this person? You both stop seeing each other.', 'Stop sharing'))) return; await api('friends/' + b.dataset.id, { method: 'DELETE' }); }
   reloadSoon();
 }
 export async function sendRequest(handle) {
