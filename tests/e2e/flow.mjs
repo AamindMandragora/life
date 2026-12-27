@@ -249,6 +249,18 @@ await step('delete on a phone, through the in-app confirm', async () => {
   if (left.length) throw new Error('not deleted');
   await p.setViewportSize({ width: 1400, height: 900 });
 });
+await step('undo a skip from the editor', async () => {
+  const q = (path, opt) => p.evaluate(async ([path, opt]) => (await (await fetch('/api/' + path, { ...opt, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + localStorage.getItem('life-token') } })).json()), [path, opt]);
+  const made = await q('items', { method: 'POST', body: JSON.stringify({ kind: 'task', title: 'Daily ping', due: '2027-01-01T20:00', rrule: 'FREQ=DAILY', occ: { '2027-01-03': { skip: true } } }) });
+  const id = (made.items || [made])[0].id;
+  await p.goto(BASE + '/#/i/' + id); await p.reload(); await p.waitForTimeout(800);
+  await p.click('[data-act=edit]', { timeout: 5000 });
+  await p.click('#sheet [data-s=unskip][data-k="2027-01-03"]', { timeout: 5000 });
+  await p.waitForTimeout(700);
+  const after = await q('items/' + id);
+  if (after.occ?.['2027-01-03']?.skip) throw new Error('still skipped');
+  if (await p.locator('#sheet [data-s=unskip]').count()) throw new Error('chip still shown');
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

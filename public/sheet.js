@@ -58,6 +58,9 @@ function render() {
   const timed = k === 'event' ? isTimed(v.start) : isTimed(v.due);
   const occBar = x?.rrule && st.occ ? `<div class="occbar"><span>${esc(describeRule(x.rrule))}</span><span class="grow"></span><span class="muted">${esc(fmtWhen(st.occ))}:</span>
     <button type="button" class="btn sm" data-s="occ-done">${x.occ?.[st.occ]?.done_at ? 'Not done' : 'Done'}</button><button type="button" class="btn sm" data-s="occ-skip">Skip this one</button></div>` : '';
+  // Skipped dates of a repeating item, each with a way back.
+  const skipped = x?.rrule ? Object.entries(x.occ || {}).filter(([, o]) => o.skip).map(([day]) => day).sort() : [];
+  const skipRow = skipped.length ? `<div class="frow"><label>Skipped</label><div class="fin wrap">${skipped.map((day) => `<button type="button" class="chip" data-s="unskip" data-k="${day}" title="Bring this one back">${esc(fmtWhen(day))} ↺</button>`).join('')}</div></div>` : '';
   const doneRow = x && k === 'task' && !x.rrule ? `<label class="donebox"><input type="checkbox" id="f-done" ${v.done_at ? 'checked' : ''}> Done</label>` : '';
   // A task scheduled into a work block is due when the block ends; its own date is kept as the deadline.
   const blocks = x && k === 'task' ? relsOut(x.id, 'during').map((r) => S.byId.get(r.to_id)).filter(Boolean) : [];
@@ -95,6 +98,7 @@ function render() {
       <button type="button" class="x big" data-s="close" aria-label="Close">×</button>
     </div>
     ${occBar}
+    ${skipRow}
     <div class="frow title">${doneRow}<input id="f-title" placeholder="${k === 'task' ? 'What needs doing?' : k === 'event' ? 'What is happening?' : 'Name'}" value="${esc(v.title)}" required autocomplete="off"></div>
     ${when}${body}
     ${sec.join('')}
@@ -363,17 +367,30 @@ export function bindSheet() {
       toast('Deleted');
       window.dispatchEvent(new Event('life:changed'));
     }
+    else if (a === 'unskip') {
+      try { const n = await unskip(st.item, b.dataset.k); st.item = (n && n.id ? n : S.byId.get(st.item.id)) || st.item; render(); } catch (err) { fail(err.message); }
+    }
     else if (a === 'occ-done' || a === 'occ-skip') {
       const x = st.item;
       try {
         if (a === 'occ-done') await toggleDone(`${x.id}@${st.occ}`, !x.occ?.[st.occ]?.done_at);
         else await patchItem(x.id, { occ: { [st.occ]: { skip: true } } });
         d.close();
-        toast(a === 'occ-skip' ? 'Skipped that one' : 'Updated');
+        const day = st.occ;
+        if (a === 'occ-skip') toast('Skipped that one', { label: 'Undo', run: () => unskip(x, day) });
+        else toast('Updated');
         window.dispatchEvent(new Event('life:changed'));
       } catch (err) { fail(err.message); }
     }
   });
+}
+// Takes the skip off one date, keeping anything else set on it (a moved time, done).
+async function unskip(x, day) {
+  const { skip, ...rest } = x.occ?.[day] || {};
+  const n = await patchItem(x.id, { occ: { [day]: Object.keys(rest).length ? { ...rest, skip: false } : null } });
+  toast('Back on ' + fmtWhen(day));
+  window.dispatchEvent(new Event('life:changed'));
+  return n;
 }
 function nextOccDay(o) {
   const t = today();
