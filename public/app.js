@@ -138,7 +138,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) {
     // A row, chip or card opens its item.
-    const r = e.target.closest('.trow[data-ref], .cc[data-ref], .card[data-ref]');
+    const r = e.target.closest('.trow[data-ref], .hang[data-ref], .cc[data-ref], .card[data-ref]');
     if (r && !e.target.closest('a, button, input, select, .editable')) openRef(r.dataset.ref);
     return;
   }

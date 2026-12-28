@@ -158,9 +158,16 @@ body.signed-out main { margin-left: 0; }
 .trow .bar { width: 2px; align-self: stretch; background: var(--c); flex: none; }
 .trow .tags { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .trow > .muted.small:last-child { font-family: var(--sans); font-size: 11px; }
-.hangs { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-.hang { font: 11px var(--sans); color: var(--ink-2); border: 1px solid var(--line); padding: 0 6px; }
-.hang.done { text-decoration: line-through; opacity: .6; }
+.evb { position: relative; margin: 4px 0 10px; }
+.evb > .trow.ev { border-bottom: 0; }
+.evb > .trow.ev .grow { font-size: 15px; }
+.hangs { margin: -2px 0 4px 64px; border-left: 2px solid var(--c); padding-left: 12px; display: grid; gap: 1px; }
+.hang { display: flex; align-items: center; gap: 8px; font: 13px/1.3 var(--sans); color: var(--ink-2); padding: 4px 6px; margin-left: -6px; cursor: pointer; }
+.hang:hover { background: var(--bg-2); }
+.hang .cb { transform: scale(.85); flex: none; }
+.hang .ht { flex: 1; min-width: 0; }
+.hang .hk { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.hang.done .ht { text-decoration: line-through; opacity: .55; }
 .lgroup h3 { margin: 18px 0 4px; }
 
 /* ---------- calendar ---------- */
@@ -521,6 +528,7 @@ dialog#ask .ask-row { display: flex; justify-content: flex-end; gap: 8px; }
   .gcorner.small { font-size: 8px; padding: 4px 2px; }
   .trow .tags { display: none; }
   .trow .when { width: 52px; }
+  .hangs { margin-left: 52px; }
   dialog#sheet { width: 100vw; max-width: 100vw; max-height: 92vh; margin: auto 0 0; border: 0; border-top: 1px solid var(--ink); }
   .fdef { grid-template-columns: 1fr 1fr; }
   .vhead { padding: 20px 0 12px; margin: 0 18px 4px; gap: 10px; align-items: center; }
@@ -572,7 +580,7 @@ dialog#ask .ask-row { display: flex; justify-content: flex-end; gap: 8px; }
 .panel.tl { border-top: 0; padding: 0 0 0 20px; border-left: 1px solid var(--rule); }
 .panel.tl h2 { margin-top: -2px; }
 .panel.tl .trow { border-bottom: 0; position: relative; }
-.panel.tl .trow::before { content: ""; position: absolute; left: -18px; top: 50%; width: 8px; height: 8px; margin-top: -4px; background: var(--paper); border: 1px solid var(--rule); }
+.panel.tl .evb > .trow::before, .panel.tl > .trow::before { content: ""; position: absolute; left: -18px; top: 50%; width: 8px; height: 8px; margin-top: -4px; background: var(--paper); border: 1px solid var(--rule); }
 .panel.td { border-top: 0; padding-top: 0; }
 .panel.td .trow { padding: 11px 6px; }
 .panel.td .trow .grow { font-size: 15px; }

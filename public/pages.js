@@ -26,10 +26,19 @@ async function pushState() {
   el.textContent = lines.join(' ');
 }
 
-const evRow = (o) => `<div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="bar" style="--c:${itemColor(o.x)}"></span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}${leaveFor(o)}</span>${hangs(o)}</div>`;
+const evRow = (o) => `<div class="evb" style="--c:${itemColor(o.x)}"><div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}${leaveFor(o)}</span>${o.allDay ? '' : `<span class="muted small">${fmtTime(o.end.slice(11))}</span>`}</div>${hangs(o)}</div>`;
+// Tasks hung on an event (before / during / after), listed under it with their own checkboxes.
 function hangs(o) {
-  const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([, t]) => t);
-  return ts.length ? `<span class="hangs">${ts.map(([t, x]) => `<span class="hang ${x.done_at ? 'done' : ''}" title="${t}">${t === 'before' ? '↤' : t === 'after' ? '↦' : '•'} ${esc(x.title)}</span>`).join('')}</span>` : '';
+  const day = o.start.slice(0, 10);
+  const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([, t]) => t && !t.deleted_at);
+  if (!ts.length) return '';
+  const row = ([t, x]) => {
+    const ref = x.rrule ? x.id + '@' + day : x.id;
+    const done = x.rrule ? !!x.occ?.[day]?.done_at : !!x.done_at;
+    const tag = t === 'before' ? '<span class="hk">before</span>' : t === 'after' ? '<span class="hk">after</span>' : '';
+    return `<div class="hang ${done ? 'done' : ''}" data-ref="${ref}"><button class="cb ${done ? 'on' : ''}" data-act="done" data-ref="${ref}"></button><span class="ht">${esc(x.title)}</span>${tag}</div>`;
+  };
+  return `<div class="hangs">${ts.map(row).join('')}</div>`;
 }
 const taskRow = (x, opts = {}) => {
   const bl = blockedBy(x);
