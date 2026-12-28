@@ -123,6 +123,10 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; color: var(-
 .side-nav a.on { color: var(--ink); font-weight: 650; }
 .side-nav a.on::before { background: var(--accent); }
 .side-nav.bottom { margin-top: auto; padding-top: 10px; }
+.side-nav .install-app { display: none; align-items: center; gap: 10px; padding: 6px 4px; background: none; border: 0; font: 500 14px var(--sans); color: var(--accent); cursor: pointer; text-align: left; }
+.side-nav .install-app::before { content: ''; width: 6px; height: 6px; flex: none; }
+body.can-install .side-nav .install-app { display: flex; }
+body.offline .mbar::after, body.offline .side::after { content: 'Offline'; position: fixed; top: max(8px, env(safe-area-inset-top)); right: 12px; z-index: 50; font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--paper); background: var(--ink-2); padding: 2px 8px; }
 .side-h { display: flex; justify-content: space-between; align-items: center; font: 500 10px/1 var(--sans); text-transform: uppercase; letter-spacing: .14em; color: var(--ink-3); padding: 22px 4px 8px; }
 .faces { display: inline-flex; gap: 3px; margin-left: auto; }
 .navpts { margin-left: auto; font: 700 11px/18px var(--sans); padding: 0 6px; background: var(--hi); color: var(--hi-ink); transition: transform .2s; }

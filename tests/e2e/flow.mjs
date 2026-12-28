@@ -261,6 +261,21 @@ await step('undo a skip from the editor', async () => {
   if (after.occ?.['2027-01-03']?.skip) throw new Error('still skipped');
   if (await p.locator('#sheet [data-s=unskip]').count()) throw new Error('chip still shown');
 });
+await step('installed-app launches: shortcut, share, web+life link, manifest', async () => {
+  const cdp = await p.context().newCDPSession(p);
+  const m = await cdp.send('Page.getAppManifest');
+  const errs = (m.errors || []).filter((e) => e.critical || !/screenshot|form_factor/i.test(e.message));
+  if (errs.length) throw new Error('manifest: ' + errs.map((e) => e.message).join('; '));
+  await p.goto(BASE + '/?new=task#/'); await p.waitForTimeout(1200);
+  if (!(await p.evaluate(() => document.querySelector('#sheet').open))) throw new Error('shortcut did not open the editor');
+  if (await p.evaluate(() => location.search)) throw new Error('launch params left in the address');
+  await p.goto(BASE + '/?title=Read%20this&url=https%3A%2F%2Fexample.com%2Fa#/'); await p.waitForTimeout(1200);
+  const v = await p.evaluate(() => [document.querySelector('#f-title')?.value, document.querySelector('#sheet').open]);
+  if (v[0] !== 'Read this' || !v[1]) throw new Error('share did not prefill: ' + v);
+  await p.goto(BASE + '/?link=web%2Blife%3Acal#/'); await p.waitForTimeout(800);
+  if (!(await p.evaluate(() => location.hash)).startsWith('#/cal')) throw new Error('web+life link did not route');
+  log.push('  manifest notes: ' + (m.errors || []).length);
+});
 await b.close();
 console.log(log.join('\n'));
 if (log.some((l) => l.startsWith('FAIL') || l.startsWith('PAGEERROR'))) process.exitCode = 1;

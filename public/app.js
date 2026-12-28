@@ -1,5 +1,5 @@
 // Life app shell: navigation, routing and the actions every screen shares.
-import { S, $, esc, toast, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, liveTags, isArchived, archiveTag, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
+import { S, $, esc, toast, live, loadAll, toggleDone, saveTag, AuthError, today, topTags, allTags, liveTags, isArchived, archiveTag, tagCfg, tagColor, tagLabel, isTimed, icon, applyAccent } from '/ui.js';
 import { loadCals, linkedCals, pushedCals, calAction, addCal, editCal } from '/extcal.js';
 import { addSpecial, spAction, specialsChanged } from '/special.js';
 import { schoolAction, saveCanvas } from '/school.js';
@@ -74,7 +74,7 @@ function nav() {
     ${away.length ? `<nav class="side-nav tree"><button class="tnode arch" data-act="archfold" aria-expanded="${archOpen}"><span class="caret ${archOpen ? 'open' : ''}"></span>Archived<span class="muted small">${away.length}</span></button>${archOpen ? away.map((t) => `<a class="tnode ${on(r.name === 'tag' && r.tag === t)}" href="#/t/${t.split('/').map(encodeURIComponent).join('/')}" style="--d:1" title="${esc(t)}"><span class="caret none"></span><span class="swatch" style="--c:${tagColor(t)}"></span><span class="tl">${esc(tagLabel(t))}</span></a>`).join('') : ''}</nav>` : ''}
     ${shared.length ? `<div class="side-h"><span>Shared with you</span></div><nav class="side-nav">${shared.map((s) => `<a class="${on(r.name === 'shared' && r.id === s.id)}" href="#/s/${s.id}"><span class="pdot" style="--pc:${personColor(1 + (S.friends || []).findIndex((f) => f.id === s.owner.id), S.friends?.find((f) => f.id === s.owner.id))}"></span><span class="tl">${esc(s.name)}</span><span class="muted small">${esc(s.owner.name.split(' ')[0])}</span></a>`).join('')}</nav>` : ''}
     <div class="side-h"><span>Views</span></div><nav class="side-nav"><a class="${on(r.name === 'places')}" href="#/places">${icon('pin', 14)}Places</a>${S.views.map((v) => `<a class="${on(r.name === 'view' && r.id === v.id)}" href="#/v/${v.id}">${icon('bookmark', 14)}${esc(v.name)}</a>`).join('')}</nav>
-    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a></nav>`;
+    <nav class="side-nav bottom"><a class="${on(r.name === 'widgets' || r.name === 'widget')}" href="#/widgets">Widgets</a><a class="${on(r.name === 'settings')}" href="#/settings">Settings</a><button type="button" class="install-app" data-act="install">Install app</button></nav>`;
   const title = { places: 'Places', goals: 'Goals', friends: 'Friends', together: 'Together', join: 'Invite', home: 'Today', cal: 'Calendar', db: 'All items', settings: 'Settings', widgets: 'Widgets', widget: 'Widget', item: S.byId.get(r.id)?.title || '', tag: tagLabel(r.tag || ''), shared: (S.shares?.in || []).find((s) => s.id === r.id)?.name || 'Shared', view: S.views.find((v) => v.id === r.id)?.name || 'View' }[r.name];
   $('#mtitle').textContent = title || 'Life';
   document.title = title ? `${title} · Life` : 'Life';
@@ -99,7 +99,7 @@ function calPage(root) {
   mountCal(root);
   scrollGrid(root);
 }
-import { weekStartOf, addDay } from '/core.js';
+import { weekStartOf, addDay, occurrences, matches } from '/core.js';
 const calRangeDays = (date) => { const s = weekStartOf(date, Number(S.settings.week_start ?? 0)); return Array.from({ length: 7 }, (_, i) => addDay(s, i)); };
 
 let scrollKeep = null;
@@ -264,6 +264,8 @@ bindSheet();
     applyAccent(S.settings.color || PERSON_COLORS[0]);
     document.body.classList.add('ready');
     render();
+    window.dispatchEvent(new Event('life:ready'));
+    updateBadge();
     resync();
     refreshProgress();
     // Linked calendars arrive after the first paint.
@@ -277,3 +279,44 @@ bindSheet();
   }
 })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// ---------- installed-app extras (see MDN's PWA guides) ----------
+// Launches: shortcuts (?new=task), the share sheet (?title&text&url) and web+life: links (?link=web+life:i/<id>).
+function launchParams() {
+  const q = new URLSearchParams(location.search);
+  if (![...q.keys()].some((k) => ['new', 'title', 'text', 'url', 'link'].includes(k))) return;
+  history.replaceState(null, '', '/' + location.hash);
+  const link = q.get('link');
+  if (link) { const path = link.replace(/^web\+life:\/*/i, '').replace(/^#?\/?/, ''); location.hash = '#/' + path; return; }
+  const kind = ['task', 'event', 'info'].includes(q.get('new')) ? q.get('new') : null;
+  const title = (q.get('title') || '').trim(), text = (q.get('text') || '').trim(), url = (q.get('url') || '').trim();
+  if (kind && !title && !text && !url) return openSheet({ kind, prefill: kind === 'task' ? { due: today() } : kind === 'event' ? { start: today(), end: today() } : {} });
+  // Something shared in: a note (info) with the link, unless asked for something else.
+  const body = [text, url && !text.includes(url) ? url : ''].filter(Boolean).join('\n');
+  openSheet({ kind: kind || (url ? 'info' : 'task'), prefill: { title: title || (url ? url.replace(/^https?:\/\//, '').slice(0, 80) : text.slice(0, 80)), body: body || null, ...(kind === 'task' || (!kind && !url) ? { due: today() } : {}) } });
+}
+window.addEventListener('life:ready', launchParams, { once: true });
+
+// Install: Chrome and Edge offer a prompt we can trigger from the sidebar.
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; document.body.classList.add('can-install'); });
+window.addEventListener('appinstalled', () => { installEvt = null; document.body.classList.remove('can-install'); toast('Installed. Life is in your apps now.'); });
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('[data-act=install]')) return;
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; document.body.classList.remove('can-install'); }
+});
+
+// The number on the app icon: what's overdue or still due today.
+export function updateBadge() {
+  if (!('setAppBadge' in navigator) || !S.loaded) return;
+  const t = today();
+  const n = occurrences(live().filter((x) => x.kind === 'task'), t, t).filter((o) => !o.done && o.start.slice(0, 10) === t).length
+    + live().filter((x) => matches(x, { kind: 'task', due: 'overdue' }, t)).length;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+}
+window.addEventListener('life:changed', () => setTimeout(updateBadge, 300));
+
+// Offline: say so, and say when it's back.
+window.addEventListener('offline', () => { document.body.classList.add('offline'); toast("You're offline. You can look around; changes need a connection."); });
+window.addEventListener('online', () => { document.body.classList.remove('offline'); toast('Back online.'); window.dispatchEvent(new Event('life:reload')); });
+if (!navigator.onLine) document.body.classList.add('offline');

@@ -26,11 +26,11 @@ async function pushState() {
   el.textContent = lines.join(' ');
 }
 
-const evRow = (o) => `<div class="evb" style="--c:${itemColor(o.x)}"><div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span><span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}${leaveFor(o)}</span>${o.allDay ? '' : `<span class="muted small">${fmtTime(o.end.slice(11))}</span>`}</div>${hangs(o)}</div>`;
+const evRow = (o) => `<div class="evb" style="--c:${itemColor(o.x)}"><div class="trow ev" data-ref="${o.ref}"><span class="when">${o.allDay ? 'all day' : fmtTime(o.start.slice(11))}</span>${ownTask(o)}<span class="grow">${esc(o.x.title)}${o.x.fields?.location ? ` <span class="muted small">${esc(o.x.fields.location)}</span>` : ''}${leaveFor(o)}</span>${o.allDay ? '' : `<span class="muted small">${fmtTime(o.end.slice(11))}</span>`}</div>${hangs(o)}</div>`;
 // Tasks hung on an event (before / during / after), listed under it with their own checkboxes.
 function hangs(o) {
   const day = o.start.slice(0, 10);
-  const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([, t]) => t && !t.deleted_at);
+  const ts = ['before', 'during', 'after'].flatMap((t) => relsIn(o.x.id, t, o.key ?? undefined).map((r) => [t, S.byId.get(r.from_id)])).filter(([t, x]) => x && !x.deleted_at && !(t === 'during' && x.title === o.x.title));
   if (!ts.length) return '';
   const row = ([t, x]) => {
     const ref = x.rrule ? x.id + '@' + day : x.id;
@@ -39,6 +39,13 @@ function hangs(o) {
     return `<div class="hang ${done ? 'done' : ''}" data-ref="${ref}"><button class="cb ${done ? 'on' : ''}" data-act="done" data-ref="${ref}"></button><span class="ht">${esc(x.title)}</span>${tag}</div>`;
   };
   return `<div class="hangs">${ts.map(row).join('')}</div>`;
+}
+// A work block named after its task: the task's checkbox goes on the block itself.
+function ownTask(o) {
+  const r = relsIn(o.x.id, 'during', o.key ?? undefined).map((r) => S.byId.get(r.from_id)).find((x) => x && !x.deleted_at && x.title === o.x.title);
+  if (!r) return '';
+  const day = o.start.slice(0, 10), done = r.rrule ? !!r.occ?.[day]?.done_at : !!r.done_at;
+  return `<button class="cb ${done ? 'on' : ''}" data-act="done" data-ref="${r.rrule ? r.id + '@' + day : r.id}" title="Done"></button>`;
 }
 const taskRow = (x, opts = {}) => {
   const bl = blockedBy(x);
